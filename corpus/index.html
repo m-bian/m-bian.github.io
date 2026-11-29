@@ -587,6 +587,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const coll=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
 const store={get(k,d){try{const v=localStorage.getItem('dedei.'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem('dedei.'+k,JSON.stringify(v));}catch(e){}}};
 
+const PARTICLE_VALUES=['Only','Still','Also'];
+const LINKER_COMPLEMENTS=['Proposition','Nominal','Adjective','Verb'];
+const CO_PARTICLES=['Opaque','Transparent','Bare'];
 const DEFAULT_FIELDS=[
   {key:'period',label:'Period',type:'cat',group:'source',show:true},
   {key:'register',label:'Register',type:'cat',group:'source',options:['Colloquial','Literary'],show:false},
@@ -598,20 +601,22 @@ const DEFAULT_FIELDS=[
   {key:'gloss',label:'Glossing',type:'long',group:'source',show:false},
   {key:'translation',label:'Translation (Context)',type:'long',group:'source',show:false},
   {key:'use',label:'Use of DE',type:'cat',group:'anno',options:['Modal','Non-modal','Linker'],show:true},
-  {key:'form',label:'Form',type:'cat',group:'anno',options:['Affirmative','Negated','Question','Only','Still','Also','Proposition','Nominal','Adjective','Verb'],show:true},
+  {key:'form',label:'Form',type:'cat',group:'anno',options:['Affirmative','Negated','Question'],show:true},
+  {key:'formParticle',label:'Particle',type:'cat',group:'anno',options:PARTICLE_VALUES,show:true},
+  {key:'linkerComplement',label:'Linker Complement',type:'cat',group:'anno',options:LINKER_COMPLEMENTS,show:true},
   {key:'force',label:'Force',type:'cat',group:'anno',options:['Possibility','Necessity'],show:true},
   {key:'flavor',label:'Flavor',type:'cat',group:'anno',options:['Circumstantial','Deontic','Ability','Teleological','Bouletic','Epistemic','Need-based'],show:true},
   {key:'anchoring',label:'Individual Anchoring',type:'cat',group:'anno',options:['Yes','No','Unclear'],show:true},
   {key:'beneficiary',label:'Subject a Beneficiary',type:'cat',group:'anno',options:['Yes','No','Unclear'],show:true},
-  {key:'particle',label:'Co-occurring Particle',type:'cat',group:'anno',options:['Opaque','Transparent','Bare'],show:true},
+  {key:'particle',label:'Co-occurring Particle',type:'cat',group:'anno',options:CO_PARTICLES,show:true},
   {key:'argument',label:'(Modal) Argument Type',type:'cat',group:'anno',options:['NP','VP'],show:true},
   {key:'note',label:'Note',type:'long',group:'notes',show:true}
 ];
 /* Older schema versions saved to the database are brought up to date on load. */
 const LEGACY_LABELS={beneficiary:['Subject a Beneficiary?'],argument:['Argument (if Modal)']};
-const LEGACY_DROP={form:['Negated (Verb Inversion)','Double modal'],force:['NA'],flavor:['NA'],particle:['NA'],
-  anchoring:['Y','Y (pro)','Y?','N?','no','unclear'],beneficiary:['yes','no','compatible','?'],argument:['Proposition','Nominal','Adjective','NA']};
-const PRIMARY=['period','use','form','force','flavor'];
+const LEGACY_DROP={form:['Negated (Verb Inversion)','Double modal',...PARTICLE_VALUES,...LINKER_COMPLEMENTS],force:['NA'],flavor:['NA'],particle:['NA'],
+  anchoring:['Y','Y (pro)','Y?','N?','no','unclear'],beneficiary:['yes','no','compatible','?'],argument:[...LINKER_COMPLEMENTS,'NA']};
+const PRIMARY=['period','use','form','formParticle','linkerComplement','force','flavor'];
 const NO_STACK=['period','work','register','dataset'];
 const SCOPE_KEYS=['register','dataset'];
 const DS_SHEET={'hai/ye + DE':'hai or ye+DE'};
@@ -621,7 +626,8 @@ const ALIASES={
   gloss:['glossing','gloss','glosses','interlinear gloss','word-by-word gloss','word-by-word glosses'],
   use:['use of de','use of dei','use of de/dei','use'],form:['form'],force:['force'],flavor:['flavor','flavour'],
   anchoring:['individual anchoring','anchoring'],beneficiary:['subject a beneficiary','subject a beneficiary?','is the subject a beneficiary?','is the subject a beneficiary','beneficiary'],
-  particle:['co-occurring particle','particle'],argument:['(modal) argument type','argument (if modal)','argument type (if modal)','argument type','argument'],
+  formParticle:['particle','formparticle'],linkerComplement:['linker complement','linkercomplement'],
+  particle:['co-occurring particle'],argument:['(modal) argument type','argument (if modal)','argument type (if modal)','argument type','argument'],
   note:['note','notes','comment','comments','query','queries','comment / query','comment/query','comments / queries'],
   period:['period'],register:['register'],dataset:['dataset']
 };
@@ -742,13 +748,29 @@ function normCat(f,v){
    - Form: “Negated (Verb Inversion)” → Negated + Note “Verb inversion”; “Double modal” → Affirmative + Note “Double modal”.
    - Individual Anchoring and Subject a Beneficiary take Yes / No / Unclear only. Values that carry more than
      that (e.g. “Y (pro)”, “no? (only DE)”, free-text remarks) are mapped and the original goes into Note.
-   - (Modal) Argument Type takes NP / VP only; Proposition, Nominal, Adjective and Verb there are Form values and move to Form.
+   - Older Form and Argument columns can contain values that now belong to Particle or Linker Complement.
+   - Older sheets sometimes used the heading “Particle” for Co-occurring Particle.
    - Comment / Query is folded into Note. */
-const ANNO_KEYS=['use','form','force','flavor','anchoring','beneficiary','particle','argument'];
+const ANNO_KEYS=['use','form','formParticle','linkerComplement','force','flavor','anchoring','beneficiary','particle','argument'];
 const NA_RE=/^(na|n\/a|n\.a\.?)$/i;
 const FORM_MERGE={'negated (verb inversion)':['Negated','Verb inversion'],'double modal':['Affirmative','Double modal']};
-const ARG_TO_FORM={proposition:'Proposition',nominal:'Nominal',adjective:'Adjective',verb:'Verb'};
+function knownLabel(value,labels){ const lower=String(value||'').trim().toLowerCase(); return labels.find(label=>label.toLowerCase()===lower); }
 function addNote(o,tag){ const cur=String(o.note==null?'':o.note).trim(); if(cur.toLowerCase().includes(tag.toLowerCase())) return; o.note=cur?cur+'; '+tag:tag; }
+function moveLegacyValue(o,from,to,value,label){
+  const explicit=val(o,to);
+  if(!explicit||NA_RE.test(explicit)||explicit.toLowerCase()===value.toLowerCase()) o[to]=value;
+  else addNote(o,label+': '+value);
+  delete o[from];
+}
+/* Project old entry files into the editable fields before display and conflict checks.
+   The blob hash still identifies the original file. Reading it never queues a write. */
+function splitLegacyForm(src){
+  const particle=knownLabel(src.form,PARTICLE_VALUES), complement=knownLabel(src.form,LINKER_COMPLEMENTS);
+  if(!particle&&!complement) return src;
+  const o={...src};
+  moveLegacyValue(o,'form',particle?'formParticle':'linkerComplement',particle||complement,'Legacy Form');
+  return o;
+}
 function ynu(v,k){
   const s=v.toLowerCase().replace(/\s+/g,' ').trim();
   if(/^(y|yes)$/.test(s)) return ['Yes',false];
@@ -760,16 +782,20 @@ function ynu(v,k){
   return ['Unclear',true];
 }
 function normalizeAnno(src){
-  const o=Object.assign({},src);
+  let o=Object.assign({},src);
   if('comment' in o){ const parts=[o.note,o.comment].map(x=>String(x==null?'':x).replace(/\r\n?/g,'\n').trim()).filter(Boolean); o.note=parts.join('; '); delete o.comment; }
   for(const k of ANNO_KEYS){ if(!(k in o)) continue; let v=String(o[k]==null?'':o[k]).replace(/\s+/g,' ').trim(); if(NA_RE.test(v)) v=''; o[k]=v; }
   const fm=o.form?FORM_MERGE[o.form.toLowerCase()]:null;
   if(fm){ o.form=fm[0]; addNote(o,fm[1]); }
+  const co=knownLabel(o.formParticle,CO_PARTICLES);
+  if(co) moveLegacyValue(o,'formParticle','particle',co,'Co-occurring Particle');
+  o=splitLegacyForm(o);
   if(o.argument){
     const a=o.argument, al=a.toLowerCase();
     if(al==='np'||al==='vp') o.argument=a.toUpperCase();
-    else { o.argument=''; const fv=ARG_TO_FORM[al], cf=String(o.form||'');
-      if(fv&&!cf) o.form=fv; else if(!(fv&&cf.toLowerCase()===al)) addNote(o,'Argument: '+a); }
+    else { const complement=knownLabel(a,LINKER_COMPLEMENTS);
+      if(complement){ moveLegacyValue(o,'argument','linkerComplement',complement,'Argument'); o.argument=''; }
+      else { o.argument=''; addNote(o,'Argument: '+a); } }
   }
   for(const k of ['anchoring','beneficiary']){
     if(!o[k]) continue; const [nv,keep]=ynu(o[k],k);
@@ -1081,7 +1107,7 @@ function fmtDate(ts){ if(!ts) return ''; try{ return new Date(ts).toLocaleDateSt
 function autoLine(r){
   const a=r.auto;
   if(!a) return isTBV(r)?'<p class="dr-auto tbv"><b>To be verified.</b> Marked for checking; not counted in statistics until an annotator clears the mark.</p>':'';
-  const parts=[]; if(a.translate) parts.push('translation and glossing by '+a.translate); if(a.annotate) parts.push('Use of DE, Form and Force by '+a.annotate);
+  const parts=[]; if(a.translate) parts.push('translation and glossing by '+a.translate); if(a.annotate) parts.push('annotation by '+a.annotate);
   return '<p class="dr-auto'+(isTBV(r)?' tbv':'')+'">'+(isTBV(r)?'<b>To be verified.</b> ':'')+'Machine-made: '+esc(parts.join('; ')||'model output')+(a.at?' ('+esc(fmtDate(a.at))+')':'')+'. '
     +(isTBV(r)?'An annotator has not checked it yet, so it is not counted in statistics.':'Checked'+(r.verifiedBy?' by @'+esc(r.verifiedBy):'')+(r.verifiedAt?' on '+esc(fmtDate(r.verifiedAt)):'')+'.')+'</p>';
 }
@@ -1217,14 +1243,18 @@ async function loadAuto(id){
   }
   if(S.openId!==id) return; const b=$('#mrBody'); if(b) b.innerHTML=autoHTML(S.autoCache.get(id));
 }
+function modelLabels(annotation){
+  const a=splitLegacyForm(annotation);
+  return ['use','form','formParticle','linkerComplement','force'].filter(k=>a[k]).map(k=>F(k).label+' = '+a[k]).join(' · ');
+}
 function autoHTML(a){
   if(!a||a.missing) return '<span class="dim">No model record was saved for this entry.</span>';
   if(a.error){ S.autoCache.clear(); return '<span class="dim">The model record could not be loaded. Close and reopen this section to try again.</span>'; }
   const an=a.annotate||{}, tr=a.translate||{}; let h='';
   if(a.context&&a.context.text){ const c=a.context; const s=c.text, i=c.at|0, j=i+(c.len|0); h+='<div class="mr-r"><div class="af-l">Context in the source</div><p class="mr-ctx">'+esc(s.slice(0,i))+'<span class="mr-sent">'+esc(s.slice(i,j))+'</span>'+esc(s.slice(j))+'</p>'+(a.source&&a.source.file?'<p class="dim mr-src">'+esc(a.source.file)+(a.source.section?' · '+esc(a.source.section):'')+(a.source.line?' · line '+esc(a.source.line):'')+'</p>':'')+'</div>'; }
   if(an.use||an.rationale){
-    h+='<div class="mr-r"><div class="af-l">Annotation'+(an.model?' · '+esc(an.model):'')+'</div><p><b>'+esc([an.use,an.form,an.force].filter(Boolean).join(' · ')||'—')+'</b>'+(an.confidence?' <span class="mr-conf c-'+esc(an.confidence)+'">'+esc(an.confidence)+' confidence</span>':'')+'</p>'+(an.rationale?'<p>'+esc(an.rationale)+'</p>':'');
-    if(Array.isArray(an.alternatives)&&an.alternatives.length) h+='<p class="dim">Also possible:</p><ul class="mr-alt">'+an.alternatives.map(x=>'<li><b>'+esc([x.use,x.form,x.force].filter(Boolean).join(' · '))+'</b>'+(x.why?' — '+esc(x.why):'')+'</li>').join('')+'</ul>';
+    h+='<div class="mr-r"><div class="af-l">Annotation'+(an.model?' · '+esc(an.model):'')+'</div><p><b>'+esc(modelLabels(an)||'—')+'</b>'+(an.confidence?' <span class="mr-conf c-'+esc(an.confidence)+'">'+esc(an.confidence)+' confidence</span>':'')+'</p>'+(an.rationale?'<p>'+esc(an.rationale)+'</p>':'');
+    if(Array.isArray(an.alternatives)&&an.alternatives.length) h+='<p class="dim">Also possible:</p><ul class="mr-alt">'+an.alternatives.map(x=>'<li><b>'+esc(modelLabels(x))+'</b>'+(x.why?' — '+esc(x.why):'')+'</li>').join('')+'</ul>';
     if(Array.isArray(an.exemplars)&&an.exemplars.length) h+='<p class="dim mr-ex">Compared with verified entries: '+an.exemplars.slice(0,12).map(x=>S.rows.has(x)?'<button type="button" class="linkbtn" data-open="'+esc(x)+'">'+esc(x)+'</button>':esc(x)).join(' ')+(an.exemplars.length>12?' …':'')+'</p>';
     h+='</div>';
   }
@@ -1515,7 +1545,7 @@ function applyMeta(name,d){
   else if(name==='sources') S.sources=Object.assign({},d&&d.chars||{});
 }
 function applyFile(p,d){
-  if(p.startsWith(ENTRY_DIR)){ const id=p.slice(ENTRY_DIR.length,-5); if(d) S.remote.set(id,d); else S.remote.delete(id); refreshRow(id); }
+  if(p.startsWith(ENTRY_DIR)){ const id=p.slice(ENTRY_DIR.length,-5); if(d) S.remote.set(id,splitLegacyForm(d)); else S.remote.delete(id); refreshRow(id); }
   else if(p===META_DIR+'schema.json') applyMeta('schema',d);
   else if(p===META_DIR+'sources.json') applyMeta('sources',d);
 }
@@ -1523,7 +1553,7 @@ const tracked=p=>(p.startsWith(ENTRY_DIR)&&p.endsWith('.json')&&p.indexOf('/',EN
 async function loadBundle(){
   const res=await fetch(CFG.bundle,{cache:'no-cache'}); if(!res.ok) throw new Error('bundle '+res.status);
   const b=await res.json();
-  for(const [id,row] of Object.entries(b.entries||{})) S.remote.set(id,row);
+  for(const [id,row] of Object.entries(b.entries||{})) S.remote.set(id,splitLegacyForm(row));
   for(const [p,sha] of Object.entries(b.blobs||{})) S.blob.set(p,sha);
   const m=b.meta||{}; applyMeta('schema',m.schema); applyMeta('sources',m.sources);
   /* The snapshot leaves out the trash, so a signed-in collaborator always compares it with the live repository once. */
@@ -1888,7 +1918,7 @@ function renderTextImport(){
     '<label class="chk wide"><input type="checkbox" id="txCheck"'+(TX.checkOnly?' checked':'')+'> Check only: count sentences and 得 on GitHub, without calling a model or adding entries</label>'+
     (TX.checkOnly?'<p class="muted wide">Check only counts the text as uploaded. Additional instructions and Corpus size updates are applied when you submit for annotation.</p>':'')+
     '</div><datalist id="dl-twork">'+optionsFor(F('work')).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist><datalist id="dl-tper">'+optionsFor(F('period')).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist>';
-  h+='<p class="muted">The pipeline translates each sentence, glosses it word by word and suggests Use of DE, Form and Force for every 得, one entry per 得. Flavor and the other fields are left for annotators. Existing 得 entries are skipped. After processing, included text characters accumulate under Statistics → Corpus size; uploading the same text again does not count it twice.</p>';
+  h+='<p class="muted">The pipeline translates and glosses each sentence. For each 得 it suggests Use of DE and Form. It also labels Particle when present, Linker Complement for linker uses, and Force for modal uses. Annotators can fill the remaining fields. Existing 得 entries are skipped. After processing, included text characters accumulate under Statistics → Corpus size; uploading the same text again does not count it twice.</p>';
   h+='<div><h3 class="st-h" style="font-size:13px">Recent runs</h3>'+runsHTML()+'</div>';
   bodyEl.innerHTML=h;
   const ready=TX.text&&st&&st.paras&&m.work.trim()&&m.period.trim();
@@ -2003,7 +2033,7 @@ function renderImport(){
   const bodyEl=$('#impBody'), foot=$('#impFoot');
   $('#impTitle').textContent=IMP.mode==='xlsx'?'Import a spreadsheet':IMP.mode==='text'?'Import plain text for machine annotation':'Import';
   if(!IMP.mode){
-    bodyEl.innerHTML='<div class="choose"><button type="button" data-imp="xlsx"><b>Spreadsheet</b><span>.xlsx, .xls or .csv with existing entries and annotations, e.g. the DE_DEI Data Set workbook. Entries are added as they are.</span></button><button type="button" data-imp="text"><b>Plain text</b><span>A .txt source. A model translates, glosses and annotates Use of DE, Form and Force for every 得; the new entries are marked “to be verified” until an annotator checks them.</span></button></div>';
+    bodyEl.innerHTML='<div class="choose"><button type="button" data-imp="xlsx"><b>Spreadsheet</b><span>.xlsx, .xls or .csv with existing entries and annotations, e.g. the DE_DEI Data Set workbook. Entries are added as they are.</span></button><button type="button" data-imp="text"><b>Plain text</b><span>A .txt source. A model translates and glosses each sentence and suggests annotations for every 得. New entries are marked “to be verified” until an annotator checks them.</span></button></div>';
     foot.innerHTML='<button type="button" class="btn" data-x="close">Cancel</button>'; return;
   }
   if(IMP.mode==='text'){ renderTextImport(); return; }
@@ -2416,9 +2446,12 @@ function mergeSchema(fields){
   for(const f of out){
     const d=DEFAULT_FIELDS.find(x=>x.key===f.key); if(!d) continue;
     if(LEGACY_LABELS[f.key]&&LEGACY_LABELS[f.key].includes(f.label)) f.label=d.label;
-    if(LEGACY_DROP[f.key]&&Array.isArray(f.options)){ const drop=new Set(LEGACY_DROP[f.key]); f.options=d.options.concat(f.options.filter(v=>!drop.has(v)&&!d.options.includes(v))); }
+    if(LEGACY_DROP[f.key]&&Array.isArray(f.options)){ const drop=LEGACY_DROP[f.key]; f.options=d.options.concat(f.options.filter(v=>!knownLabel(v,drop)&&!d.options.includes(v))); }
   }
-  for(const d of DEFAULT_FIELDS) if(!out.some(f=>f.key===d.key)) out.push(clone(d));
+  for(const d of DEFAULT_FIELDS){ if(out.some(f=>f.key===d.key)) continue;
+    const after={formParticle:'form',linkerComplement:'formParticle'}[d.key];
+    if(after) out.splice(out.findIndex(f=>f.key===after)+1,0,clone(d)); else out.push(clone(d));
+  }
   return out;
 }
 async function boot(){
