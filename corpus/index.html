@@ -168,6 +168,7 @@ ol.auth-steps li+li{margin-top:6px}
 .seg2 button{border:0;background:transparent;height:28px;padding:0 11px;font-size:12.5px;font-weight:500;color:var(--ink-2)}
 .seg2 button + button{border-left:1px solid var(--line)}
 .seg2 button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.ds-groups{display:inline-flex;flex-wrap:wrap;gap:6px}
 .chk{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);cursor:pointer}
 .chk input{accent-color:var(--zhu)}
 
@@ -493,11 +494,14 @@ table.pv{border-collapse:collapse;width:max-content;min-width:100%;font-size:12.
               </span>
             </span>
             <span class="regsel">Dataset
-              <span class="seg2" role="group" aria-label="Dataset" id="dsSeg">
+              <span class="ds-groups" role="group" aria-label="Dataset" id="dsSeg"><span class="seg2">
                 <button type="button" data-ds="Main" aria-pressed="true">Main</button>
                 <button type="button" data-ds="hai/ye + DE" aria-pressed="false" title="Targeted sample of hai/ye + DE">hai/ye + DE</button>
-                <button type="button" data-ds="Both" aria-pressed="false">Both</button>
-              </span>
+                <button type="button" data-ds="Both" aria-pressed="false" title="Main and hai/ye + DE">Both</button>
+              </span><span class="seg2" title="The HAI and YE datasets: every 还 and 也">
+                <button type="button" data-ds="HAI" aria-pressed="false" title="Every 还 (還) in texts uploaded with the HAI/YE option; annotated for Use of HAI/YE">HAI 还</button>
+                <button type="button" data-ds="YE" aria-pressed="false" title="Every 也 in texts uploaded with the HAI/YE option; annotated for Use of HAI/YE">YE 也</button>
+              </span></span>
             </span>
             <span class="hint">Values in one row match any; rows combine.</span>
             <button type="button" class="linkbtn" id="resetFacets" hidden>Reset filters</button>
@@ -610,16 +614,18 @@ const DEFAULT_FIELDS=[
   {key:'beneficiary',label:'Subject a Beneficiary',type:'cat',group:'anno',options:['Yes','No','Unclear'],show:true},
   {key:'particle',label:'Co-occurring Particle',type:'cat',group:'anno',options:CO_PARTICLES,show:true},
   {key:'argument',label:'(Modal) Argument Type',type:'cat',group:'anno',options:['NP','VP'],show:true},
+  /* The HAI and YE datasets have this one annotation field, filled by annotators; its values are added as they are needed. */
+  {key:'useHaiYe',label:'Use of HAI/YE',type:'cat',group:'anno',corpus:'hy',options:[],show:true},
   {key:'note',label:'Note',type:'long',group:'notes',show:true}
 ];
 /* Older schema versions saved to the database are brought up to date on load. */
 const LEGACY_LABELS={beneficiary:['Subject a Beneficiary?'],argument:['Argument (if Modal)']};
 const LEGACY_DROP={form:['Negated (Verb Inversion)','Double modal',...PARTICLE_VALUES,...LINKER_COMPLEMENTS],force:['NA'],flavor:['NA'],particle:['NA'],
   anchoring:['Y','Y (pro)','Y?','N?','no','unclear'],beneficiary:['yes','no','compatible','?'],argument:[...LINKER_COMPLEMENTS,'NA']};
-const PRIMARY=['period','use','form','formParticle','linkerComplement','force','flavor'];
+const PRIMARY=['period','use','form','formParticle','linkerComplement','force','flavor','useHaiYe'];
 const NO_STACK=['period','work','register','dataset'];
 const SCOPE_KEYS=['register','dataset'];
-const DS_SHEET={'hai/ye + DE':'hai or ye+DE'};
+const DS_SHEET={'hai/ye + DE':'hai or ye+DE',HAI:'HAI',YE:'YE'};
 const ALIASES={
   date:['time','date'],work:['work title','work','title'],section:['section','chapter'],
   text:['main text','text','sentence'],translation:['translation (context)','translation'],
@@ -627,6 +633,7 @@ const ALIASES={
   use:['use of de','use of dei','use of de/dei','use'],form:['form'],force:['force'],flavor:['flavor','flavour'],
   anchoring:['individual anchoring','anchoring'],beneficiary:['subject a beneficiary','subject a beneficiary?','is the subject a beneficiary?','is the subject a beneficiary','beneficiary'],
   formParticle:['particle','formparticle'],linkerComplement:['linker complement','linkercomplement'],
+  useHaiYe:['use of hai/ye','use of hai / ye','use of hai','use of ye','use of 还/也'],
   particle:['co-occurring particle'],argument:['(modal) argument type','argument (if modal)','argument type (if modal)','argument type','argument'],
   note:['note','notes','comment','comments','query','queries','comment / query','comment/query','comments / queries'],
   period:['period'],register:['register'],dataset:['dataset']
@@ -655,13 +662,27 @@ const isNA=v=>v===''||v==='NA';
 const TBV='to be verified';
 const isTBV=r=>!!r&&r.status===TBV;
 const statRow=r=>!isTBV(r);
-/* An entry records one 得. When its text has several, "target" says which one (1 = the first); only that one is red. */
-const deCount=t=>(String(t||'').match(/得/g)||[]).length;
-function targetOf(r){ const n=deCount(r&&r.text); if(n<=1) return n; const t=+(r&&r.target); return t>=1&&t<=n?t:0; }
+/* The page holds two corpora. The 得 corpus has the datasets Main and "hai/ye + DE". The HAI and YE datasets track
+   还 and 也: each of their entries records one 还 (or the traditional 還) or one 也, with translation, glossing and the
+   single annotation field Use of HAI/YE. Annotation fields belong to one corpus ("corpus" in the field: de or hy). */
+const HY_DS=['HAI','YE'];
+const KIND={DE:{ch:'得',re:/得/g,lab:'DE'},HAI:{ch:'还',re:/[还還]/g,lab:'HAI'},YE:{ch:'也',re:/也/g,lab:'YE'}};
+const isHY=ds=>HY_DS.includes(ds);
+const kindOfDs=ds=>isHY(ds)?ds:'DE';
+const kindOf=r=>kindOfDs(dsOf(r||{}));
+const corpusOfDs=ds=>isHY(ds)?'hy':'de';
+const scopeCorpus=()=>isHY(S.dataset)?'hy':'de';
+const fieldIn=(f,c)=>!f||f.group!=='anno'||(f.corpus||'de')===c;
+const dsLabel=ds=>ds==='HAI'?'HAI 还':ds==='YE'?'YE 也':ds;
+/* An entry records one occurrence of its dataset's word. When its text has several, "target" says which one
+   (1 = the first); only that one is red. */
+const tCount=(t,k)=>(String(t||'').match(KIND[k||'DE'].re)||[]).length;
+const deCount=t=>tCount(t,'DE');
+function targetOf(r){ const n=tCount(r&&r.text,kindOf(r)); if(n<=1) return n; const t=+(r&&r.target); return t>=1&&t<=n?t:0; }
 const ORD=n=>n+(n%100>=11&&n%100<=13?'th':(['th','st','nd','rd'][n%10]||'th'));
 const regOf=r=>val(r,'register')||'Colloquial';
 const dsOf=r=>val(r,'dataset')||'Main';
-function colVisible(f){ if(f.key==='translation'||f.key==='gloss'||SCOPE_KEYS.includes(f.key)) return false; return Object.prototype.hasOwnProperty.call(S.colPref,f.key)?!!S.colPref[f.key]:f.show!==false; }
+function colVisible(f){ if(f.key==='translation'||f.key==='gloss'||SCOPE_KEYS.includes(f.key)||!fieldIn(f,scopeCorpus())) return false; return Object.prototype.hasOwnProperty.call(S.colPref,f.key)?!!S.colPref[f.key]:f.show!==false; }
 function genId(){ return 'r'+Date.now().toString(36)+(++S.idc).toString(36)+Math.random().toString(36).slice(2,6); }
 
 /* ---------- periods ---------- */
@@ -709,6 +730,7 @@ function parseSheetName(n){
   let register='Colloquial', dataset='Main';
   if(/^lit/i.test(suf)) register='Literary';
   else if(/^coll/i.test(suf)) register='Colloquial';
+  else if(/^(hai|ye)$/i.test(suf)) dataset=suf.toUpperCase();
   else if(/\b(hai|ye)\b/i.test(suf)) dataset='hai/ye + DE';
   else if(suf) dataset=suf;
   return {period:normPeriod(per),register,dataset};
@@ -751,7 +773,7 @@ function normCat(f,v){
    - Older Form and Argument columns can contain values that now belong to Particle or Linker Complement.
    - Older sheets sometimes used the heading “Particle” for Co-occurring Particle.
    - Comment / Query is folded into Note. */
-const ANNO_KEYS=['use','form','formParticle','linkerComplement','force','flavor','anchoring','beneficiary','particle','argument'];
+const ANNO_KEYS=['use','form','formParticle','linkerComplement','force','flavor','anchoring','beneficiary','particle','argument','useHaiYe'];
 const NA_RE=/^(na|n\/a|n\.a\.?)$/i;
 const FORM_MERGE={'negated (verb inversion)':['Negated','Verb inversion'],'double modal':['Affirmative','Double modal']};
 function knownLabel(value,labels){ const lower=String(value||'').trim().toLowerCase(); return labels.find(label=>label.toLowerCase()===lower); }
@@ -808,7 +830,8 @@ function normalizeAnno(src){
 function inScope(r){
   if(S.trash?!r.deleted:r.deleted) return false;
   if(S.register!=='Both'&&regOf(r)!==S.register) return false;
-  if(S.dataset!=='Both'&&dsOf(r)!==S.dataset) return false;
+  /* Both means the two datasets of the 得 corpus; HAI and YE are separate corpora. */
+  if(S.dataset==='Both'){ if(isHY(dsOf(r))) return false; } else if(dsOf(r)!==S.dataset) return false;
   return true;
 }
 function defaultScope(){ return S.register==='Colloquial'&&S.dataset==='Main'; }
@@ -861,10 +884,12 @@ function matchRanges(s){
   } else { const low=s.toLowerCase(); let i=0; while(g.s&&(i=low.indexOf(g.s,i))>=0){ out.push([i,i+g.s.length]); i+=g.s.length; } }
   return out;
 }
-/* target: which 得 is the recorded one (only it is red); 0 marks every 得. */
-function hl(s,de,target){
-  s=String(s||''); const ranges=matchRanges(s); let html='',pos=0,k=0;
-  const seg=(t,m)=>{ let e=esc(t); if(de) e=e.replace(/得/g,()=>{ k++; return !target||k===target?'<span class="de">得</span>':'<span class="de-o">得</span>'; }); return m?'<mark>'+e+'</mark>':e; };
+/* kind: DE, HAI or YE, the word to mark (true means DE). target: which occurrence is the recorded one (only it is red);
+   0 marks every occurrence. */
+function hl(s,kind,target){
+  if(kind===true) kind='DE';
+  s=String(s||''); const ranges=matchRanges(s); let html='',pos=0,k=0; const re=kind?new RegExp(KIND[kind].re.source,'g'):null;
+  const seg=(t,m)=>{ let e=esc(t); if(re) e=e.replace(re,ch=>{ k++; return !target||k===target?'<span class="de">'+ch+'</span>':'<span class="de-o">'+ch+'</span>'; }); return m?'<mark>'+e+'</mark>':e; };
   for(const [a,b] of ranges){ if(a<pos) continue; html+=seg(s.slice(pos,a),false)+seg(s.slice(a,b),true); pos=b; }
   return html+seg(s.slice(pos),false);
 }
@@ -916,10 +941,10 @@ function facetRow(f,sub){
       return '<button type="button" class="fo'+(on?' on':'')+(n||on?'':' zero')+(v===''?' un':'')+'" data-v="'+esc(v)+'" aria-pressed="'+on+'">'+esc(optLabel(f,v))+'<span class="fc">'+n+'</span></button>'; }).join('')+
     '</div></div>';
 }
-function moreFields(){ return S.fields.filter(f=>f.type==='cat'&&!PRIMARY.includes(f.key)&&!SCOPE_KEYS.includes(f.key)&&f.key!=='work'); }
+function moreFields(){ const c=scopeCorpus(); return S.fields.filter(f=>f.type==='cat'&&!PRIMARY.includes(f.key)&&!SCOPE_KEYS.includes(f.key)&&f.key!=='work'&&fieldIn(f,c)); }
 function renderBrowse(){
   if(!S.ready||S.offline){ $('#facets').innerHTML=''; return; }
-  const prim=PRIMARY.map(F).filter(Boolean), more=moreFields();
+  const prim=PRIMARY.map(F).filter(f=>f&&fieldIn(f,scopeCorpus())), more=moreFields();
   const moreActive=more.filter(f=>S.facets[f.key]&&S.facets[f.key].size).length;
   let h=prim.map(f=>facetRow(f,false)).join('');
   if(more.length){
@@ -947,12 +972,11 @@ function pct(n,d){ return d?(n/d*100).toFixed(2)+'%':'—'; }
 function renderStrip(){
   const strip=$('#strip'); strip.classList.toggle('closed',!S.stripOpen);
   $('#stripToggle').textContent=S.stripOpen?'Collapse':'Expand';
-  const cats=S.fields.filter(f=>f.type==='cat'&&!NO_STACK.includes(f.key));
-  if(!cats.some(f=>f.key===S.stackBy)) S.stackBy='use';
-  const sel=$('#stackBy'); const want=cats.map(f=>'<option value="'+esc(f.key)+'"'+(f.key===S.stackBy?' selected':'')+'>'+esc(f.label)+'</option>').join('');
-  if(sel.dataset.sig!==want){ sel.innerHTML=want; sel.dataset.sig=want; } sel.value=S.stackBy;
+  const cats=stackFields(); const sk=stackKey();
+  const sel=$('#stackBy'); const want=cats.map(f=>'<option value="'+esc(f.key)+'"'+(f.key===sk?' selected':'')+'>'+esc(f.label)+'</option>').join('');
+  if(sel.dataset.sig!==want){ sel.innerHTML=want; sel.dataset.sig=want; } sel.value=sk;
   if(!S.ready||S.offline){ $('#stripBody').innerHTML=''; $('#legend').innerHTML=''; return; }
-  const f=F(S.stackBy); const all0=filtered('period'); const base=countable(all0);
+  const f=F(sk); const all0=filtered('period'); const base=countable(all0);
   const nTbv=all0.length-base.length; const sn=$('#stripNote');
   sn.textContent=nTbv?'Leaves out '+nTbv+' '+(nTbv===1?'entry':'entries')+' to be verified':''; sn.hidden=!nTbv;
   const per=new Map(), legendVals=new Map();
@@ -981,13 +1005,16 @@ function renderStrip(){
   $('#legend').innerHTML=opts.filter(v=>legendVals.has(v)).map(v=>'<span><i style="background:'+catColor(f,v)+'"></i>'+esc(optLabel(f,v))+' <span class="dim">'+legendVals.get(v)+'</span></span>').join('');
 }
 function togglePeriod(p){ toggleFacet('period',p); }
+/* The chart's "Color by" lists the fields of the corpus in view; the remembered choice returns with its corpus. */
+function stackFields(){ const c=scopeCorpus(); return S.fields.filter(f=>f.type==='cat'&&!NO_STACK.includes(f.key)&&fieldIn(f,c)); }
+function stackKey(){ const cats=stackFields(); if(cats.some(f=>f.key===S.stackBy)) return S.stackBy; const d=scopeCorpus()==='hy'?'useHaiYe':'use'; return cats.some(f=>f.key===d)?d:(cats[0]?cats[0].key:'period'); }
 
 /* ---------- chips ---------- */
 function renderChips(){
   const c=[]; const chip=(l,v,id)=>'<span class="fchip"><span class="fl">'+esc(l)+'</span><span class="fv">'+esc(v)+'</span><button type="button" data-chip="'+esc(id)+'" aria-label="Remove '+esc(l)+' filter">✕</button></span>';
   if(S.trash) c.push(chip('View','Trash','trash'));
   if(S.register!=='Colloquial') c.push(chip('Register',S.register==='Both'?'Colloquial + Literary':S.register,'reg'));
-  if(S.dataset!=='Main') c.push(chip('Dataset',S.dataset==='Both'?'Main + hai/ye + DE':S.dataset,'ds'));
+  if(S.dataset!=='Main') c.push(chip('Dataset',S.dataset==='Both'?'Main + hai/ye + DE':dsLabel(S.dataset),'ds'));
   if(S.hlOnly&&hlVisible()) c.push(chip('Show','Highlighted only','hl'));
   if(tbvOnly()) c.push(chip('Show','To be verified only','tbv'));
   if(S.q.trim()) c.push(chip(S.regex?'Regex':'Search',S.q.trim(),'q'));
@@ -1023,7 +1050,7 @@ function cellHTML(f,r){
   if(k==='text'){
     const badge=(r.sample?'<span class="sbadge">sample</span>':'')+(isTBV(r)?'<span class="vbadge" title="Machine translation, glossing and annotation, not yet checked by an annotator. Not counted in statistics.">to be verified</span>':'');
     let h='<td class="c-text">';
-    if(S.showOrig) h+='<div class="zh">'+hl(v,true,targetOf(r))+badge+'</div>';
+    if(S.showOrig) h+='<div class="zh">'+hl(v,kindOf(r),targetOf(r))+badge+'</div>';
     if(S.showTrans) h+=r.translation?'<div class="tr'+(S.showOrig?'':' solo')+'">'+hl(r.translation,false)+(S.showOrig?'':badge)+'</div>':(S.showOrig?'':'<div class="tr none">No translation yet'+badge+'</div>');
     return h+'</td>';
   }
@@ -1031,7 +1058,7 @@ function cellHTML(f,r){
   if(f.type==='long') return '<td class="c-long">'+(v?'<div class="clamp">'+hl(v,false)+'</div>':'')+'</td>';
   if(f.type==='cat'){
     if(!v) return '<td></td>';
-    if(k===S.stackBy) return '<td><span class="tag" style="--c:'+catColor(f,v)+'">'+esc(v)+'</span></td>';
+    if(k===stackKey()) return '<td><span class="tag" style="--c:'+catColor(f,v)+'">'+esc(v)+'</span></td>';
     return '<td'+(v==='NA'?' class="dim"':'')+'>'+esc(v)+'</td>';
   }
   return '<td class="c-short">'+esc(v||'')+'</td>';
@@ -1041,7 +1068,7 @@ function rowHTML(r,i,cols,sel){
     (sel?'<td class="c-sel"><input type="checkbox" data-sel="'+esc(r.id)+'"'+(S.selected.has(r.id)?' checked':'')+' aria-label="Select entry"></td>':'')+
     '<td class="c-n">'+(i+1)+'</td>'+cols.map(f=>cellHTML(f,r)).join('')+'</tr>';
 }
-function countText(n,total){ return n.toLocaleString('en-US')+' of '+total.toLocaleString('en-US')+' '+(S.trash?'in trash':(S.register==='Both'?'entries':S.register.toLowerCase()+' entries')+(S.dataset==='Main'?'':S.dataset==='Both'?' · all datasets':' · '+S.dataset)); }
+function countText(n,total){ return n.toLocaleString('en-US')+' of '+total.toLocaleString('en-US')+' '+(S.trash?'in trash':(S.register==='Both'?'entries':S.register.toLowerCase()+' entries')+(S.dataset==='Main'?'':S.dataset==='Both'?' · Main + hai/ye + DE':' · '+dsLabel(S.dataset))); }
 function renderTable(){
   const tv=$('#tableView');
   if(S.offline){ tv.innerHTML=emptyHTML('offline'); $('#count').textContent=''; return; }
@@ -1089,7 +1116,7 @@ function cycleSort(k){
 function closePop(){ S.pop=null; $('#pop').hidden=true; }
 function openColsPop(anchor){
   S.pop={kind:'cols'}; const el=$('#pop');
-  el.innerHTML='<div class="pop-h"><b>Columns shown in the table</b></div><div class="pop-list">'+S.fields.filter(f=>f.key!=='translation'&&f.key!=='gloss'&&!SCOPE_KEYS.includes(f.key)).map(f=>'<label class="pl"><input type="checkbox" data-col="'+esc(f.key)+'"'+(colVisible(f)?' checked':'')+'><span>'+esc(f.label)+'</span></label>').join('')+'</div><div class="pop-f"><button type="button" class="linkbtn" data-pa="colreset">Reset to default</button><button type="button" class="btn sm primary" data-pa="close">Done</button></div>';
+  el.innerHTML='<div class="pop-h"><b>Columns shown in the table</b></div><div class="pop-list">'+S.fields.filter(f=>f.key!=='translation'&&f.key!=='gloss'&&!SCOPE_KEYS.includes(f.key)&&fieldIn(f,scopeCorpus())).map(f=>'<label class="pl"><input type="checkbox" data-col="'+esc(f.key)+'"'+(colVisible(f)?' checked':'')+'><span>'+esc(f.label)+'</span></label>').join('')+'</div><div class="pop-f"><button type="button" class="linkbtn" data-pa="colreset">Reset to default</button><button type="button" class="btn sm primary" data-pa="close">Done</button></div>';
   el.hidden=false;
   const r=anchor.getBoundingClientRect(); const w=Math.min(260,innerWidth-16);
   el.style.left=Math.max(8,Math.min(r.right-w,innerWidth-w-8))+'px'; el.style.top=(r.bottom+4)+'px'; el.style.maxHeight=Math.max(220,innerHeight-r.bottom-16)+'px';
@@ -1099,7 +1126,7 @@ function openColsPop(anchor){
 function pickFields(r){ const o={}; for(const f of S.fields) o[f.key]=r&&r[f.key]!=null?String(r[f.key]):''; if(r&&!o.register) o.register='Colloquial'; if(r&&!o.dataset) o.dataset='Main'; o.target=r&&r.target?String(r.target):''; return o; }
 function siblingsOf(r){
   if(!r||!r.text) return [];
-  const out=[]; for(const x of S.rows.values()) if(x.id!==r.id&&!x.deleted&&x.text===r.text&&(x.work||'')===(r.work||'')&&(x.section||'')===(r.section||'')) out.push(x);
+  const out=[], k=kindOf(r); for(const x of S.rows.values()) if(x.id!==r.id&&!x.deleted&&x.text===r.text&&(x.work||'')===(r.work||'')&&(x.section||'')===(r.section||'')&&kindOf(x)===k) out.push(x);
   return out.sort((a,b)=>targetOf(a)-targetOf(b));
 }
 function fmtDate(ts){ if(!ts) return ''; try{ return new Date(ts).toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'}); }catch(e){ return ''; } }
@@ -1111,11 +1138,11 @@ function autoLine(r){
   return '<p class="dr-auto'+(isTBV(r)?' tbv':'')+'">'+(isTBV(r)?'<b>To be verified.</b> ':'')+'Machine-made: '+esc(parts.join('; ')||'model output')+(a.at?' ('+esc(fmtDate(a.at))+')':'')+'. '
     +(isTBV(r)?'An annotator has not checked it yet, so it is not counted in statistics.':'Checked'+(r.verifiedBy?' by @'+esc(r.verifiedBy):'')+(r.verifiedAt?' on '+esc(fmtDate(r.verifiedAt)):'')+'.')+'</p>';
 }
-function draftTarget(d){ const n=deCount(d.text); if(n<=1) return n; const t=+d.target; return t>=1&&t<=n?t:0; }
+function draftTarget(d){ const n=tCount(d.text,kindOfDs(d.dataset||'Main')); if(n<=1) return n; const t=+d.target; return t>=1&&t<=n?t:0; }
 function targetPicker(d){
-  const n=deCount(d.text); if(n<2) return '';
-  const pos=[]; for(let i=0;i<d.text.length;i++) if(d.text[i]==='得') pos.push(i);
-  return '<div class="lf wide"><span>Recorded 得 <span class="dim">(this entry describes one 得; only it is shown in red)</span></span><div class="seg tseg" role="group" aria-label="Recorded 得">'+pos.map((i,j)=>{ const k=String(j+1), on=d.target===k; return '<button type="button" class="opt'+(on?' on':'')+'" data-t="'+k+'" aria-pressed="'+on+'">'+ORD(j+1)+' <span class="zh-s">'+esc(d.text.slice(Math.max(0,i-2),i))+'<b>得</b>'+esc(d.text.slice(i+1,i+3))+'</span></button>'; }).join('')+'</div></div>';
+  const kd=kindOfDs(d.dataset||'Main'), ch=KIND[kd].ch; const n=tCount(d.text,kd); if(n<2) return '';
+  const one=new RegExp(KIND[kd].re.source); const pos=[]; for(let i=0;i<d.text.length;i++) if(one.test(d.text[i])) pos.push(i);
+  return '<div class="lf wide"><span>Recorded '+ch+' <span class="dim">(this entry describes one '+ch+'; only it is shown in red)</span></span><div class="seg tseg" role="group" aria-label="Recorded '+ch+'">'+pos.map((i,j)=>{ const k=String(j+1), on=d.target===k; return '<button type="button" class="opt'+(on?' on':'')+'" data-t="'+k+'" aria-pressed="'+on+'">'+ORD(j+1)+' <span class="zh-s">'+esc(d.text.slice(Math.max(0,i-2),i))+'<b>'+esc(d.text[i])+'</b>'+esc(d.text.slice(i+1,i+3))+'</span></button>'; }).join('')+'</div></div>';
 }
 function same(a,b){ return JSON.stringify(a)===JSON.stringify(b); }
 async function guard(fn){
@@ -1172,36 +1199,38 @@ function renderDrawer(){
   if(!S.openId||S.view!=='table'){ dr.hidden=true; return; }
   const r=S.rows.get(S.openId)||{}; S.drawerRow=S.rows.get(S.openId)||null;
   const d=S.draft||pickFields(r); const ed=editable(); const idx=S.list.indexOf(S.openId), nav=drawerNav();
-  const anno=S.fields.filter(f=>f.type==='cat'&&f.group!=='source');
-  const notes=S.fields.filter(f=>f.type!=='cat'&&f.group!=='source');
+  const dk=kindOfDs(d.dataset||'Main'), dc=corpusOfDs(d.dataset||'Main'); S.drawerCorpus=dc;
+  const anno=S.fields.filter(f=>f.type==='cat'&&f.group!=='source'&&fieldIn(f,dc));
+  const notes=S.fields.filter(f=>f.type!=='cat'&&f.group!=='source'&&fieldIn(f,dc));
   const live=!S.isNew&&!r.deleted&&S.rows.has(S.openId);
   let h='<div class="dr-head"><div class="dr-pos">'+(S.isNew?'New entry':(idx>=0?(idx+1)+' / '+S.list.length:'Not in current results'))+(r.sample?' · sample':'')+(r.deleted?' · in trash':'')+(isTBV(r)&&!S.isNew&&!(S.writable&&live)?' · <span class="vtag">to be verified</span>':'')+(r.highlight&&hlVisible()&&!S.isNew?' · <span class="hl-tag" title="'+esc(r.highlightAt?fmtTime(r.highlightAt):'')+'">highlighted'+(r.highlightBy?' by @'+esc(r.highlightBy):'')+'</span>':'')+'</div><div class="dr-nav">'
     +(S.writable&&live&&isTBV(r)?'<button type="button" class="btn sm vfb" data-d="verify" title="Clear the “to be verified” mark once the translation, glossing and annotation are checked">✓ Mark verified</button>':'')
     +(S.writable&&live?'<button type="button" class="btn sm hlb" data-d="hl" aria-pressed="'+(!!r.highlight)+'" title="'+(r.highlight?'Remove the highlight':'Highlight this entry for your collaborators')+'">'+(r.highlight?'★ Highlighted':'☆ Highlight')+'</button>':'')+'<button type="button" class="icb" data-d="prev" aria-label="Previous entry"'+(S.isNew||nav.index<=0?' disabled':'')+'>↑</button><button type="button" class="icb" data-d="next" aria-label="Next entry"'+(S.isNew||nav.index<0||nav.index>=nav.ids.length-1?' disabled':'')+'>↓</button><button type="button" class="icb" data-d="close" aria-label="Close">✕</button></div></div>';
   const tg=draftTarget(d);
-  h+='<div class="dr-body" id="drBody"><div class="dr-src" id="drSrc">'+srcLine(d)+'</div><p class="dr-zh" id="drZh">'+(d.text?hl(d.text,true,tg):'<span class="dim">(no main text yet)</span>')+'</p><div class="dr-gl" id="drGl"'+(d.gloss?'':' hidden')+'>'+glossBlock(d.gloss,deCount(d.text)>1?tg:0)+'</div><p class="dr-tr" id="drTr"'+(d.translation?'':' hidden')+'>'+esc(d.translation)+'</p>';
+  h+='<div class="dr-body" id="drBody"><div class="dr-src" id="drSrc">'+srcLine(d)+'</div><p class="dr-zh" id="drZh">'+(d.text?hl(d.text,dk,tg):'<span class="dim">(no main text yet)</span>')+'</p><div class="dr-gl" id="drGl"'+(d.gloss?'':' hidden')+'>'+glossBlock(d.gloss,tCount(d.text,dk)>1?tg:0,KIND[dk].lab)+'</div><p class="dr-tr" id="drTr"'+(d.translation?'':' hidden')+'>'+esc(d.translation)+'</p>';
   if(!S.isNew){
     h+=autoLine(r);
     const sib=siblingsOf(r);
-    if(sib.length) h+='<p class="dr-sib"><span class="dim">Other 得 in this sentence:</span> '+sib.map(s=>{ const t=targetOf(s); return '<button type="button" class="linkbtn" data-open="'+esc(s.id)+'">'+(t?ORD(t)+' 得':'得')+' · '+esc(s.use||'unannotated')+(isTBV(s)?' (to be verified)':'')+'</button>'; }).join(' ')+'</p>';
+    const ch=KIND[kindOf(r)].ch, uk=kindOf(r)==='DE'?'use':'useHaiYe';
+    if(sib.length) h+='<p class="dr-sib"><span class="dim">Other '+ch+' in this sentence:</span> '+sib.map(s=>{ const t=targetOf(s); return '<button type="button" class="linkbtn" data-open="'+esc(s.id)+'">'+(t?ORD(t)+' '+ch:ch)+' · '+esc(s[uk]||'unannotated')+(isTBV(s)?' (to be verified)':'')+'</button>'; }).join(' ')+'</p>';
   }
   if(ed){
     const regs=['Colloquial','Literary'].concat(optionsFor(F('register')).filter(v=>v!=='Colloquial'&&v!=='Literary'));
     h+='<details class="dr-edit"'+(S.isNew?' open':'')+'><summary>Source &amp; text</summary><div class="src-grid">'+
       '<label class="lf">Period<input id="d-period" data-f="period" list="dl-period" value="'+esc(d.period)+'"></label>'+
       '<label class="lf">Register<select id="d-register" data-f="register">'+regs.map(v=>'<option'+(v===(d.register||'Colloquial')?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
-      '<label class="lf wide">Dataset<select id="d-dataset" data-f="dataset">'+['Main','hai/ye + DE'].concat(optionsFor(F('dataset')).filter(v=>v!=='Main'&&v!=='hai/ye + DE')).map(v=>'<option'+(v===(d.dataset||'Main')?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
+      '<label class="lf wide">Dataset<select id="d-dataset" data-f="dataset">'+['Main','hai/ye + DE','HAI','YE'].concat(optionsFor(F('dataset')).filter(v=>!['Main','hai/ye + DE','HAI','YE'].includes(v))).map(v=>'<option'+(v===(d.dataset||'Main')?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
       '<label class="lf">Work Title<input id="d-work" data-f="work" list="dl-work" value="'+esc(d.work)+'"></label>'+
       '<label class="lf">Section<input id="d-section" data-f="section" value="'+esc(d.section)+'"></label>'+
       '<label class="lf wide">Time<input id="d-date" data-f="date" value="'+esc(d.date)+'" placeholder="e.g. 480-350 BCE"></label>'+
       '<label class="lf wide">Main Text<textarea id="d-text" class="zhin" data-f="text" rows="3">'+esc(d.text)+'</textarea></label>'+
-      '<div class="lf wide" id="tPick"'+(deCount(d.text)>1?'':' hidden')+'>'+targetPicker(d)+'</div>'+
+      '<div class="lf wide" id="tPick"'+(tCount(d.text,dk)>1?'':' hidden')+'>'+targetPicker(d)+'</div>'+
       splitOffer(r,d)+
       '<label class="lf wide">Glossing <span class="dim">(grammatical labels in CAPITALS display as small caps)</span><textarea id="d-gloss" data-f="gloss" rows="2" spellcheck="false">'+esc(d.gloss)+'</textarea></label>'+
       '<label class="lf wide">Translation (Context)<textarea id="d-translation" data-f="translation" rows="3">'+esc(d.translation)+'</textarea></label>'+
       '</div><datalist id="dl-period">'+optionsFor(F('period')).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist><datalist id="dl-work">'+optionsFor(F('work')).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist></details>';
   }
-  h+='<section class="dr-sec"><h3>Annotation</h3><div class="af-grid">'+anno.map(f=>'<div class="af-l">'+esc(f.label)+'</div><div class="af-v'+(ed?' ed':'')+'">'+(ed?annoControl(f,d[f.key]):(d[f.key]?(f.key===S.stackBy?'<span class="tag" style="--c:'+catColor(f,d[f.key])+'">'+esc(d[f.key])+'</span>':'<span class="'+(d[f.key]==='NA'?'dim':'')+'">'+esc(d[f.key])+'</span>'):'<span class="dim">Unannotated</span>'))+'</div>').join('')+'</div></section>';
+  h+='<section class="dr-sec"><h3>Annotation</h3><div class="af-grid">'+anno.map(f=>'<div class="af-l">'+esc(f.label)+'</div><div class="af-v'+(ed?' ed':'')+'">'+(ed?annoControl(f,d[f.key]):(d[f.key]?(f.key===stackKey()?'<span class="tag" style="--c:'+catColor(f,d[f.key])+'">'+esc(d[f.key])+'</span>':'<span class="'+(d[f.key]==='NA'?'dim':'')+'">'+esc(d[f.key])+'</span>'):'<span class="dim">Unannotated</span>'))+'</div>').join('')+'</div></section>';
   const noteHTML=notes.map(f=>ed?'<label class="lf">'+esc(f.label)+'<textarea data-f="'+esc(f.key)+'" rows="2">'+esc(d[f.key])+'</textarea></label>':(d[f.key]?'<div class="nf"><div class="af-l">'+esc(f.label)+'</div><p>'+esc(d[f.key])+'</p></div>':'')).join('');
   if(noteHTML.trim()) h+='<section class="dr-sec"><h3>Notes</h3><div class="notes">'+noteHTML+'</div></section>';
   const showMr=!S.isNew&&r.auto&&AUTH.read;
@@ -1215,23 +1244,23 @@ function renderDrawer(){
 /* Offer to add entries for the other 得 of a sentence that has several, when they are not in the corpus yet. */
 function splitOffer(r,d){
   if(S.isNew||!r||!r.id) return '';
-  const n=deCount(d.text); if(n<2) return '';
+  const kd=kindOfDs(d.dataset||'Main'), ch=KIND[kd].ch; const n=tCount(d.text,kd); if(n<2) return '';
   const have=new Set(siblingsOf(r).map(targetOf)); const t=+d.target; if(t) have.add(t);
   const miss=[]; for(let k=1;k<=n;k++) if(!have.has(k)) miss.push(k);
   if(!miss.length) return '';
-  return '<div class="lf wide split"><button type="button" class="btn sm" data-d="split"'+(t&&!S.dirty?'':' disabled title="Choose and save the recorded 得 first"')+'>Add entries for the other 得 ('+miss.map(ORD).join(', ')+')</button><span class="dim">Copies the source, text, glossing and translation; the annotation is left empty.</span></div>';
+  return '<div class="lf wide split"><button type="button" class="btn sm" data-d="split"'+(t&&!S.dirty?'':' disabled title="Choose and save the recorded '+ch+' first"')+'>Add entries for the other '+ch+' ('+miss.map(ORD).join(', ')+')</button><span class="dim">Copies the source, text, glossing and translation; the annotation is left empty.</span></div>';
 }
 async function splitEntry(id){
-  const r=S.rows.get(id); if(!r) return; const n=deCount(r.text); const t=targetOf(r); if(!t){ toast('Choose and save the recorded 得 first'); return; }
+  const r=S.rows.get(id); if(!r) return; const ch=KIND[kindOf(r)].ch; const n=tCount(r.text,kindOf(r)); const t=targetOf(r); if(!t){ toast('Choose and save the recorded '+ch+' first'); return; }
   const have=new Set(siblingsOf(r).map(targetOf)); have.add(t);
   const now=Date.now(), who=S.myId||null; const jobs=[];
-  const base=String(r.key||'').replace(/#\d+$/,'')||(r.period+'|'+(r.work||'')+'|'+(r.section||'')+'|'+String(r.text).replace(/\s+/g,''));
+  const base=String(r.key||'').replace(/#\d+$/,'')||((isHY(dsOf(r))?dsOf(r)+':':'')+r.period+'|'+(r.work||'')+'|'+(r.section||'')+'|'+String(r.text).replace(/\s+/g,''));
   for(let k=1;k<=n;k++){ if(have.has(k)) continue;
     const row={period:r.period,register:r.register,dataset:r.dataset,date:r.date,work:r.work,section:r.section,text:r.text,target:k,gloss:r.gloss,translation:r.translation,seq:r.seq,key:base+'#'+k,createdAt:now,createdBy:who,updatedAt:now,updatedBy:who};
     for(const kk of Object.keys(row)) if(row[kk]==null||row[kk]==='') delete row[kk];
     jobs.push(row); }
-  const errs=await runPool(jobs,row=>putRow(genId(),row,{msg:'Add entries for the other 得 of a sentence'}));
-  if(errs.length) toastErr(errs[0],'Not added'); else toast('Added '+jobs.length+' '+(jobs.length===1?'entry':'entries')+' for the other 得');
+  const errs=await runPool(jobs,row=>putRow(genId(),row,{msg:'Add entries for the other '+ch+' of a sentence'}));
+  if(errs.length) toastErr(errs[0],'Not added'); else toast('Added '+jobs.length+' '+(jobs.length===1?'entry':'entries')+' for the other '+ch);
   renderDrawer(); schedule();
 }
 /* The model's record for a machine-made entry lives in data/auto/<id>.json in the private repository. */
@@ -1264,7 +1293,7 @@ function autoHTML(a){
 /* ---------- interlinear gloss ----------
    Stored as plain text. Grammatical labels are written in capitals (Leipzig rule 3) and shown as small caps;
    lexical glosses are lower-case English; “.” joins one-to-many glosses, “-” marks morpheme boundaries. */
-const GLOSS_ABBR={DE:'得 (all uses)',P:'particle, function unclear',SG:'singular',PL:'plural',GEN:'genitive / subordinating 之',
+const GLOSS_ABBR={DE:'得 (all uses)',HAI:'还 / 還 (all uses)',YE:'也 (all uses)',P:'particle, function unclear',SG:'singular',PL:'plural',GEN:'genitive / subordinating 之',
   ATTR:'attributive 的/底',NMLZ:'nominalizer',TOP:'topic',SFP:'sentence-final particle',Q:'question particle',EXCL:'exclamative particle',
   PRF:'perfect, change of state (矣)',PFV:'perfective',CRS:'currently relevant state (sentence-final 了)',DUR:'durative',EXP:'experiential',
   PROG:'progressive',NEG:'negation',PROH:'prohibitive',COP:'copula',CLF:'classifier',PASS:'passive',BA:'disposal marker 把/将',
@@ -1289,10 +1318,10 @@ function labelMeaning(l){
   return '';
 }
 /* target: in a sentence with several 得, the DE gloss of the recorded one is shown in red. */
-function glossBlock(g,target){
-  g=String(g||'').trim(); if(!g) return '';
+function glossBlock(g,target,lab){
+  g=String(g||'').trim(); if(!g) return ''; lab=lab||'DE';
   const parts=glossParts(g); const used=new Map(); let k=0;
-  const html=parts.map(p=>{ if(!p.lab) return esc(p.t); const mean=labelMeaning(p.t); if(mean&&!used.has(p.t)) used.set(p.t,mean); const t=p.t==='DE'&&target&&++k===target; return '<span class="sc'+(t?' de':'')+'"'+(mean?' title="'+esc(mean)+'"':'')+'>'+esc(p.t)+'</span>'; }).join('');
+  const html=parts.map(p=>{ if(!p.lab) return esc(p.t); const mean=labelMeaning(p.t); if(mean&&!used.has(p.t)) used.set(p.t,mean); const t=p.t===lab&&target&&++k===target; return '<span class="sc'+(t?' de':'')+'"'+(mean?' title="'+esc(mean)+'"':'')+'>'+esc(p.t)+'</span>'; }).join('');
   const key=[...used.entries()].map(([l,mn])=>'<b class="sc">'+esc(l)+'</b> '+esc(mn)).join(' · ');
   return '<p class="gl">'+html+'</p>'+(key?'<p class="abbr">'+key+'</p>':'');
 }
@@ -1320,11 +1349,13 @@ function onDraftChange(){
   S.dirty=!same(S.draft,S.orig);
   const d=S.draft;
   const src=$('#drSrc'); if(src) src.innerHTML=srcLine(d);
-  const tg=draftTarget(d);
-  const zh=$('#drZh'); if(zh) zh.innerHTML=d.text?hl(d.text,true,tg):'<span class="dim">(no main text yet)</span>';
+  /* Moving an entry between the 得 corpus and HAI/YE changes its annotation fields: draw the panel again. */
+  if(corpusOfDs(d.dataset||'Main')!==S.drawerCorpus){ renderDrawer(); return; }
+  const tg=draftTarget(d), dk=kindOfDs(d.dataset||'Main');
+  const zh=$('#drZh'); if(zh) zh.innerHTML=d.text?hl(d.text,dk,tg):'<span class="dim">(no main text yet)</span>';
   const tr=$('#drTr'); if(tr){ tr.textContent=d.translation; tr.hidden=!d.translation; }
-  const gl=$('#drGl'); if(gl){ gl.innerHTML=glossBlock(d.gloss,deCount(d.text)>1?tg:0); gl.hidden=!d.gloss; }
-  const tp=$('#tPick'); if(tp){ const sig=deCount(d.text)+'|'+d.text+'|'+d.target; if(tp.dataset.sig!==sig){ tp.dataset.sig=sig; tp.innerHTML=targetPicker(d); tp.hidden=deCount(d.text)<2; } }
+  const gl=$('#drGl'); if(gl){ gl.innerHTML=glossBlock(d.gloss,tCount(d.text,dk)>1?tg:0,KIND[dk].lab); gl.hidden=!d.gloss; }
+  const tp=$('#tPick'); if(tp){ const sig=dk+'|'+d.text+'|'+d.target; if(tp.dataset.sig!==sig){ tp.dataset.sig=sig; tp.innerHTML=targetPicker(d); tp.hidden=tCount(d.text,dk)<2; } }
   renderFooter();
 }
 function cleanDraft(d){
@@ -1333,7 +1364,7 @@ function cleanDraft(d){
   if(!o.register) o.register='Colloquial';
   if(!o.dataset) o.dataset='Main';
   o.period=normPeriod(o.period); o.date=normDate(o.date);
-  const n=deCount(o.text), t=+d.target; o.target=n>1&&t>=1&&t<=n?String(t):'';
+  const n=tCount(o.text,kindOfDs(o.dataset||'Main')), t=+d.target; o.target=n>1&&t>=1&&t<=n?String(t):'';
   return o;
 }
 function nextSeq(period,reg){ let m=0; for(const r of S.rows.values()) if(r.period===period&&regOf(r)===reg&&(r.seq||0)>m) m=r.seq; return m+1; }
@@ -1767,8 +1798,8 @@ function renderBulk(){
     return;
   }
   if(b.dataset.mode==='edit'&&b.dataset.n===String(n)&&$('#bkField')) return;
-  const cats=S.fields.filter(f=>f.type==='cat');
-  const fk=(S.bulkField&&F(S.bulkField))?S.bulkField:'use';
+  const sc=scopeCorpus(); const cats=S.fields.filter(f=>f.type==='cat'&&fieldIn(f,sc));
+  const fk=(S.bulkField&&cats.some(f=>f.key===S.bulkField))?S.bulkField:(sc==='hy'?'useHaiYe':'use');
   b.dataset.mode='edit'; b.dataset.n=String(n);
   b.innerHTML='<span><b>'+n+'</b> selected</span><label>Set <select id="bkField" aria-label="Field">'+cats.map(f=>'<option value="'+esc(f.key)+'"'+(f.key===fk?' selected':'')+'>'+esc(f.label)+'</option>').join('')+'</select></label><label>to <input id="bkVal" list="bkList" placeholder="Pick or type" aria-label="Value"></label><datalist id="bkList"></datalist><button type="button" class="bb zhu" data-b="apply">Apply</button><span class="vs"></span><button type="button" class="bb" data-b="hl-on">☆ Highlight</button><button type="button" class="bb" data-b="hl-off">Remove highlight</button><span class="vs"></span><button type="button" class="bb" data-b="vf-on" title="Clear the “to be verified” status">✓ Mark verified</button><button type="button" class="bb" data-b="vf-off">Mark to be verified</button><span class="vs"></span><button type="button" class="bb" data-b="trash">Move to trash</button><button type="button" class="bb" data-b="none">Clear selection</button>';
   fillBulkList();
@@ -1825,14 +1856,14 @@ function matchField(label){
 }
 function slug(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'field'; }
 const IMP={};
-function resetImport(){ Object.assign(IMP,{mode:null,file:null,fileName:'',sheets:[],dup:'skip',dropSamples:true,plan:null,busy:false,done:null,err:''}); TX.file=null; TX.text=''; TX.stats=null; TX.err=''; TX.busy=false; TX.done=null; TX.additionalInstructions=''; }
+function resetImport(){ Object.assign(IMP,{mode:null,file:null,fileName:'',sheets:[],dup:'skip',dropSamples:true,plan:null,busy:false,done:null,err:''}); TX.file=null; TX.text=''; TX.stats=null; TX.err=''; TX.busy=false; TX.done=null; TX.additionalInstructions=''; TX.haiYe=null; }
 function openImport(){ resetImport(); $('#mImport').hidden=false; renderImport(); }
 
 /* ---------- text for machine annotation ----------
    A plain-text source is committed under sources/ together with a request under requests/. A GitHub Action in this
    repository runs the annotation pipeline (m-bian/diachronic-semantics-workflow) on it and commits the new entries,
    each marked "to be verified". The preview below splits the text with the same rules as the pipeline. */
-const TX={file:null,name:'',text:'',enc:'',stats:null,meta:{work:'',section:'',period:'',register:'Colloquial',dataset:'Main',date:''},model:'',additionalInstructions:'',checkOnly:false,busy:false,done:null,err:'',config:undefined,runs:undefined,blobCache:new Map()};
+const TX={file:null,name:'',text:'',enc:'',stats:null,haiYe:null,meta:{work:'',section:'',period:'',register:'Colloquial',dataset:'Main',date:''},model:'',additionalInstructions:'',checkOnly:false,busy:false,done:null,err:'',config:undefined,runs:undefined,blobCache:new Map()};
 const HEAD_RE=/^\s*(?:#{1,6}\s*(.+?)\s*#*|(第[一二三四五六七八九十百千零〇两\d]+[回章卷篇节折出][^。！？!?]{0,40}))\s*$/;
 function decodeText(buf){
   const u=new Uint8Array(buf);
@@ -1850,11 +1881,18 @@ function splitSentences(p){
   return out;
 }
 function parseText(text){
-  const lines=text.replace(/\r\n?/g,'\n').split('\n'); let sections=0, paras=0, sents=0, withDE=0, de=0, han=0; const sample=[];
+  const lines=text.replace(/\r\n?/g,'\n').split('\n'); let sections=0, paras=0, sents=0, withDE=0, de=0, han=0, hai=0, ye=0, withHY=0, withAny=0; const sample=[];
   for(const ln of lines){ if(!ln.trim()) continue; if(HEAD_RE.test(ln)){ sections++; continue; } paras++; han+=(ln.match(/[㐀-鿿豈-﫿\u{20000}-\u{3134F}]/gu)||[]).length;
-    for(const s of splitSentences(ln)){ sents++; const n=deCount(s); if(n){ withDE++; de+=n; if(sample.length<4) sample.push(s); } } }
-  return {sections,paras,sents,withDE,de,han,sample};
+    for(const s of splitSentences(ln)){ sents++; const n=deCount(s), h=tCount(s,'HAI'), y=tCount(s,'YE');
+      if(n){ withDE++; de+=n; if(sample.length<4) sample.push(s); }
+      if(h||y){ withHY++; hai+=h; ye+=y; } if(n||h||y) withAny++; } }
+  return {sections,paras,sents,withDE,de,han,hai,ye,withHY,withAny,sample};
 }
+/* HAI and YE follow 还 and 也 from the 15th century on, so uploads of such texts add them by default. */
+function hyDefault(period){ const k=periodKey(normPeriod(period)); return k>=1500&&k<9e5; }
+function hyOn(){ return TX.haiYe==null?hyDefault(TX.meta.period):!!TX.haiYe; }
+function hyEstimate(){ const st=TX.stats; if(!st) return ''; return hyOn()?'This text: <b>'+st.hai+'</b> 还 and <b>'+st.ye+'</b> 也 in <b>'+st.withHY+'</b> sentences, so about <b>'+st.withAny+'</b> sentences to translate in all (<b>'+st.withDE+'</b> with 得 alone).':'This text has '+st.hai+' 还 and '+st.ye+' 也; they are not added.'; }
+function updHy(){ const cb=$('#txHy'); if(cb) cb.checked=hyOn(); const e=$('#txHyEst'); if(e) e.innerHTML=hyEstimate(); }
 async function loadPipelineInfo(force){
   if(!AUTH.read) return;
   if(TX.config===undefined||force){ try{ const f=await gh(REPO+'/contents/pipeline.config.json?ref='+encodeURIComponent(CFG.branch)); TX.config=JSON.parse(b64ToText(f.content)); }catch(e){ TX.config=null; } }
@@ -1884,7 +1922,8 @@ function runsHTML(){
   if(TX.runs===null) return '<p class="muted">Recent runs could not be loaded.</p>';
   if(!TX.runs.length) return '<p class="muted">No text has been submitted yet.</p>';
   return '<ul class="runs">'+TX.runs.map(q=>{ const r=q.result||{}; const st=q.status||'queued';
-    const what=st==='done'?(q.checkOnly?'checked: '+(r.sentences||0)+' sentences, '+(r.de||0)+' 得':'added '+(r.added||0)+(r.duplicates?', '+r.duplicates+' already in the corpus':'')+(r.failed?', '+r.failed+' failed':'')+(r.han!=null?', '+r.han.toLocaleString('en-US')+' text characters':'')+(r.excludedHan?', '+r.excludedHan+' characters excluded':'')):st==='failed'?esc(q.error||'see the Actions log'):'waiting for the run';
+    const hyTxt=r.hai!=null&&q.haiYe?(q.checkOnly?', '+(r.hai||0)+' 还, '+(r.ye||0)+' 也':', '+(r.addedHai||0)+' 还 and '+(r.addedYe||0)+' 也 entries'+(r.duplicatesHy?' ('+r.duplicatesHy+' already there)':'')):'';
+    const what=st==='done'?(q.checkOnly?'checked: '+(r.sentences||0)+' sentences, '+(r.de||0)+' 得'+hyTxt:'added '+(r.added||0)+' 得 entries'+hyTxt+(r.duplicates?', '+r.duplicates+' already in the corpus':'')+(r.failed?', '+r.failed+' failed':'')+(r.han!=null?', '+r.han.toLocaleString('en-US')+' text characters':'')+(r.excludedHan?', '+r.excludedHan+' characters excluded':'')):st==='failed'?esc(q.error||'see the Actions log'):'waiting for the run';
     const notes=q.additionalInstructions?'<details><summary>Upload instructions'+(r.sectionPlan?' and sections':'')+'</summary><p style="white-space:pre-wrap">'+esc(q.additionalInstructions)+'</p>'+(r.sectionPlan?'<ul>'+r.sectionPlan.map(s=>'<li>'+esc(s.originalSection||'(untitled)')+' → '+(s.include?esc(s.section||'(no Section)'):'skipped')+'</li>').join('')+'</ul>':'')+'</details>':'';
     return '<li><span class="st '+esc(st)+'">'+esc(st)+'</span><b>'+esc(q.sourceName||q.source||q.id)+'</b><span class="dim">'+esc((q.meta&&q.meta.work)||'')+' · '+esc(fmtTime(q.createdAt))+(q.createdBy?' · @'+esc(q.createdBy):'')+'</span><span>'+what+'</span>'+notes+'</li>'; }).join('')+'</ul>';
 }
@@ -1892,7 +1931,7 @@ function renderTextImport(){
   const bodyEl=$('#impBody'), foot=$('#impFoot');
   if(TX.busy){ bodyEl.innerHTML='<div class="prog"><div>Uploading the text and the request…</div></div>'; foot.innerHTML=''; return; }
   if(TX.done){
-    bodyEl.innerHTML='<div class="prog"><h3 class="st-h">Submitted</h3><p>The text is saved as <code>'+esc(TX.done.source)+'</code>. '+(TX.done.checkOnly?'The run will only count sentences and 得; no entries are added.':'The annotation run starts on GitHub within a minute or two. New entries appear in the table marked <span class="vbadge">to be verified</span> when it finishes; larger texts take longer.')+'</p><p class="muted">Its progress is listed under “Recent runs” the next time you open Import → Plain text.</p></div>';
+    bodyEl.innerHTML='<div class="prog"><h3 class="st-h">Submitted</h3><p>The text is saved as <code>'+esc(TX.done.source)+'</code>. '+(TX.done.checkOnly?'The run will only count sentences, 得'+(TX.done.haiYe?', 还 and 也':'')+'; no entries are added.':'The annotation run starts on GitHub within a minute or two. New entries appear in the table marked <span class="vbadge">to be verified</span> when it finishes; larger texts take longer.'+(TX.done.haiYe?' Entries for 还 and 也 appear under Dataset → HAI 还 and YE 也.':''))+'</p><p class="muted">Its progress is listed under “Recent runs” the next time you open Import → Plain text.</p></div>';
     foot.innerHTML='<button type="button" class="btn primary" data-x="close">Done</button>'; return;
   }
   const m=TX.meta; const st=TX.stats; const choices=modelChoices();
@@ -1902,7 +1941,7 @@ function renderTextImport(){
     h+='<label class="drop" id="drop"><input type="file" id="txtFile" accept=".txt,text/plain"><b>Choose or drop a plain-text file</b><span>One paragraph per line. Lines starting with # (e.g. “# 第一回”), or chapter lines such as “第三回 …”, start a new Section. UTF-8, GB18030/GBK and Big5 are read; the copy saved in the repository is UTF-8.</span></label>'+(TX.err?'<p class="err">'+esc(TX.err)+'</p>':'');
   } else {
     h+='<p class="muted"><b style="color:var(--ink)">'+esc(TX.name)+'</b> · '+esc(TX.enc)+'</p>';
-    h+='<div class="txt-stats"><span><b>'+st.de+'</b> 得 in <b>'+st.withDE+'</b> sentences</span><span>'+st.sents+' sentences</span><span>'+st.paras+' paragraphs</span><span>'+st.sections+' section headings</span><span>'+st.han.toLocaleString('en-US')+' Chinese characters</span></div>';
+    h+='<div class="txt-stats"><span><b>'+st.de+'</b> 得 in <b>'+st.withDE+'</b> sentences</span><span><b>'+st.hai+'</b> 还 · <b>'+st.ye+'</b> 也</span><span>'+st.sents+' sentences</span><span>'+st.paras+' paragraphs</span><span>'+st.sections+' section headings</span><span>'+st.han.toLocaleString('en-US')+' Chinese characters</span></div>';
     if(st.sample.length) h+='<p class="txt-prev">'+st.sample.map(s=>hl(s,true,0)).join('<br>')+'</p>';
     if(!st.de) h+='<p class="muted">This text has no 得. Its text characters will still be added to Corpus size after processing.</p>';
   }
@@ -1915,10 +1954,12 @@ function renderTextImport(){
     '<label class="lf">Dataset<select data-tx="dataset">'+[...new Set(['Main','hai/ye + DE'].concat(optionsFor(F('dataset'))))].map(v=>'<option'+(v===m.dataset?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
     '<label class="lf wide">Models'+(choices.length?'<select id="txModel">'+choices.map(c=>'<option value="'+esc(c.v)+'"'+(c.v===TX.model?' selected':'')+'>'+esc(c.l)+'</option>').join('')+'</select>':'<span class="dim">'+(TX.config===undefined?'Loading the pipeline settings…':'No pipeline.config.json in the repository yet; the run will use its built-in default. See the README, “Machine annotation”.')+'</span>')+'</label>'+
     '<label class="lf wide" for="txInstructions">Additional instructions <span class="dim">(optional; this upload only)</span><textarea id="txInstructions" rows="4" maxlength="6000" placeholder="E.g. Skip the Preface section. Use chapter numbers only for Section (2, 3, …). Keep personal names in pinyin.">'+esc(TX.additionalInstructions)+'</textarea><span class="dim">Notes for translation, glossing and annotation. Section exclusions and Section labels are applied before processing. These notes are cleared for the next upload.</span></label>'+
-    '<label class="chk wide"><input type="checkbox" id="txCheck"'+(TX.checkOnly?' checked':'')+'> Check only: count sentences and 得 on GitHub, without calling a model or adding entries</label>'+
+    '<label class="chk wide"><input type="checkbox" id="txHy"'+(hyOn()?' checked':'')+'> <b>Also add 还 and 也</b> <span class="dim">every sentence with 还 (還) or 也 also goes to the HAI and YE datasets, translated and glossed; Use of HAI/YE is left for annotators</span></label>'+
+    '<p class="muted wide hy-est">On by default for texts from the 15th century on. <span id="txHyEst">'+hyEstimate()+'</span></p>'+
+    '<label class="chk wide"><input type="checkbox" id="txCheck"'+(TX.checkOnly?' checked':'')+'> Check only: count sentences, 得, 还 and 也 on GitHub, without calling a model or adding entries</label>'+
     (TX.checkOnly?'<p class="muted wide">Check only counts the text as uploaded. Additional instructions and Corpus size updates are applied when you submit for annotation.</p>':'')+
     '</div><datalist id="dl-twork">'+optionsFor(F('work')).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist><datalist id="dl-tper">'+optionsFor(F('period')).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist>';
-  h+='<p class="muted">The pipeline translates and glosses each sentence. For each 得 it suggests Use of DE and Form. It also labels Particle when present, Linker Complement for linker uses, and Force for modal uses. Annotators can fill the remaining fields. Existing 得 entries are skipped. After processing, included text characters accumulate under Statistics → Corpus size; uploading the same text again does not count it twice.</p>';
+  h+='<p class="muted">The pipeline translates and glosses each sentence. For each 得 it suggests Use of DE and Form. It also labels Particle when present, Linker Complement for linker uses, and Force for modal uses. Annotators can fill the remaining fields. Existing 得 entries are skipped. With the HAI/YE option, every 还 and 也 also becomes an entry in the HAI or YE dataset, translated and glossed (还 and 也 glossed HAI and YE), with Use of HAI/YE left empty; sentences already there are skipped. After processing, included text characters accumulate under Statistics → Corpus size; uploading the same text again does not count it twice.</p>';
   h+='<div><h3 class="st-h" style="font-size:13px">Recent runs</h3>'+runsHTML()+'</div>';
   bodyEl.innerHTML=h;
   const ready=TX.text&&st&&st.paras&&m.work.trim()&&m.period.trim();
@@ -1944,12 +1985,12 @@ async function commitText(){
   const id='t'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+'-'+Math.random().toString(36).slice(2,6);
   const source=textPath(TX.name,d);
   const meta={work:m.work.trim(),section:m.section.trim(),period:normPeriod(m.period),register:m.register||'Colloquial',dataset:m.dataset||'Main',date:normDate(m.date)};
-  const req={id,createdAt:d.getTime(),createdBy:S.myId||null,status:'queued',source,sourceName:TX.name,encoding:TX.enc,meta,model:TX.model||'',additionalInstructions:TX.additionalInstructions.trim(),checkOnly:!!TX.checkOnly,preview:{sentences:TX.stats.sents,withDE:TX.stats.withDE,de:TX.stats.de,han:TX.stats.han}};
+  const req={id,createdAt:d.getTime(),createdBy:S.myId||null,status:'queued',source,sourceName:TX.name,encoding:TX.enc,meta,model:TX.model||'',additionalInstructions:TX.additionalInstructions.trim(),checkOnly:!!TX.checkOnly,haiYe:hyOn(),preview:{sentences:TX.stats.sents,withDE:TX.stats.withDE,de:TX.stats.de,han:TX.stats.han,hai:TX.stats.hai,ye:TX.stats.ye,withHY:TX.stats.withHY}};
   const toB64=s=>bufToB64(new TextEncoder().encode(s));
   const msg=(TX.checkOnly?'Submit text for checking: ':'Submit text for machine annotation: ')+TX.name;
   try{
     await Promise.all([enqueue({t:'file',path:source,b64:toB64(TX.text.endsWith('\n')?TX.text:TX.text+'\n'),msg}),enqueue({t:'file',path:'requests/'+id+'.json',b64:toB64(JSON.stringify(req,null,2)+'\n'),msg})]);
-    TX.done={source,checkOnly:req.checkOnly}; TX.runs=undefined;
+    TX.done={source,checkOnly:req.checkOnly,haiYe:req.haiYe}; TX.runs=undefined;
   }catch(e){ toastErr(e,'Not submitted'); }
   TX.busy=false; renderImport();
 }
@@ -2017,7 +2058,7 @@ function planImport(){
         row=normalizeAnno(row);
         for(const f of S.fields){ if(f.type!=='cat'||f.key==='work'||f.key==='period') continue; const v=row[f.key]; if(v&&!optionsFor(f).includes(v)) (newVals[f.key]=newVals[f.key]||new Set()).add(v); }
         row.text=text; row.seq=++seq; row.period=normPeriod(row.period); if(row.date) row.date=normDate(row.date);
-        const base=row.period+'|'+(row.work||'')+'|'+(row.section||'')+'|'+text.replace(/\s+/g,'');
+        const base=(isHY(row.dataset)?row.dataset+':':'')+row.period+'|'+(row.work||'')+'|'+(row.section||'')+'|'+text.replace(/\s+/g,'');
         const n=(occ.get(base)||0)+1; occ.set(base,n); row.key=base+'#'+n;
         const ex=existing.get(row.key);
         if(!ex) creates.push(row);
@@ -2033,7 +2074,7 @@ function renderImport(){
   const bodyEl=$('#impBody'), foot=$('#impFoot');
   $('#impTitle').textContent=IMP.mode==='xlsx'?'Import a spreadsheet':IMP.mode==='text'?'Import plain text for machine annotation':'Import';
   if(!IMP.mode){
-    bodyEl.innerHTML='<div class="choose"><button type="button" data-imp="xlsx"><b>Spreadsheet</b><span>.xlsx, .xls or .csv with existing entries and annotations, e.g. the DE_DEI Data Set workbook. Entries are added as they are.</span></button><button type="button" data-imp="text"><b>Plain text</b><span>A .txt source. A model translates and glosses each sentence and suggests annotations for every 得. New entries are marked “to be verified” until an annotator checks them.</span></button></div>';
+    bodyEl.innerHTML='<div class="choose"><button type="button" data-imp="xlsx"><b>Spreadsheet</b><span>.xlsx, .xls or .csv with existing entries and annotations, e.g. the DE_DEI Data Set workbook. Entries are added as they are.</span></button><button type="button" data-imp="text"><b>Plain text</b><span>A .txt source. A model translates and glosses each sentence and suggests annotations for every 得; optionally every 还 and 也 is added to the HAI and YE datasets, translated and glossed. New entries are marked “to be verified” until an annotator checks them.</span></button></div>';
     foot.innerHTML='<button type="button" class="btn" data-x="close">Cancel</button>'; return;
   }
   if(IMP.mode==='text'){ renderTextImport(); return; }
@@ -2112,16 +2153,18 @@ async function exportXlsx(mode){
   let X; try{ X=await loadXLSX(); }catch(e){ toast('The spreadsheet writer could not load'); return; }
   const wb=X.utils.book_new(); const today=new Date().toISOString().slice(0,10);
   /* Which 得 an entry records, and the "to be verified" status, go into extra columns when any exported entry has them. */
-  const extras=rows=>[{label:'Recorded 得',get:r=>deCount(r.text)>1&&targetOf(r)?ORD(targetOf(r)):''},{label:'Status',get:r=>r.status||''}].filter(x=>rows.some(r=>x.get(r)));
+  const extras=rows=>[{label:'Recorded word',get:r=>tCount(r.text,kindOf(r))>1&&targetOf(r)?ORD(targetOf(r))+' '+KIND[kindOf(r)].ch:''},{label:'Status',get:r=>r.status||''}].filter(x=>rows.some(r=>x.get(r)));
   if(mode==='filtered'){
-    const rows=sortRows(filtered(null)); const cols=S.fields; const ex=extras(rows);
+    const rows=sortRows(filtered(null)); const cols=S.fields.filter(f=>fieldIn(f,scopeCorpus())); const ex=extras(rows);
     X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([cols.map(f=>f.label).concat(ex.map(x=>x.label))].concat(rows.map(r=>cols.map(f=>f.key==='register'?regOf(r):f.key==='dataset'?dsOf(r):(r[f.key]==null?'':r[f.key])).concat(ex.map(x=>x.get(r)))))),'DE_DEI');
   } else {
     const rows=activeRows().sort(defaultCmp); const cols=S.fields.filter(f=>f.key!=='period'&&!SCOPE_KEYS.includes(f.key)); const ex=extras(rows);
     const groups=new Map(); for(const r of rows){ const ds=dsOf(r); const k=(r.period||'Unassigned')+' ('+(ds!=='Main'?(DS_SHEET[ds]||ds):regOf(r))+')'; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(r); }
     const used=new Set();
     for(const [k,list] of groups){ let n=k.replace(/[\[\]:*?\/\\]/g,'-').slice(0,31); let j=2; while(used.has(n)){ n=n.slice(0,28)+' '+(j++); } used.add(n);
-      X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([cols.map(f=>f.label).concat(ex.map(x=>x.label))].concat(list.map(r=>cols.map(f=>r[f.key]==null?'':r[f.key]).concat(ex.map(x=>x.get(r)))))),n); }
+      /* Sheets of the HAI and YE datasets carry their own annotation field instead of the 得 fields. */
+      const gc=corpusOfDs(dsOf(list[0])), cl=cols.filter(f=>fieldIn(f,gc));
+      X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([cl.map(f=>f.label).concat(ex.map(x=>x.label))].concat(list.map(r=>cl.map(f=>r[f.key]==null?'':r[f.key]).concat(ex.map(x=>x.get(r)))))),n); }
   }
   const buf=X.write(wb,{bookType:'xlsx',type:'array'});
   try{ await S.downloads.save({filename:'DE_DEI_'+(mode==='filtered'?'results':'all')+'_'+today+'.xlsx',data:new Blob([buf])}); }
@@ -2134,10 +2177,10 @@ function renderSchema(){
   const ed=S.writable; const counts={};
   for(const r of activeRows()) for(const f of S.fields) if(f.type==='cat'){ const v=f.key==='register'?regOf(r):f.key==='dataset'?dsOf(r):val(r,f.key); if(v){ counts[f.key]=counts[f.key]||new Map(); counts[f.key].set(v,(counts[f.key].get(v)||0)+1); } }
   const typeL={cat:'Category',long:'Long text',short:'Short text'}, groupL={source:'Source',anno:'Annotation',notes:'Notes'};
-  let h='<p class="muted">'+(ed?'Click a value to rename it; every entry using it is updated. Values not used by any entry can be removed. New annotation fields appear in the detail panel, the table and Browse.':'The current annotation scheme of the corpus.')+'</p>';
+  let h='<p class="muted">'+(ed?'Click a value to rename it; every entry using it is updated. Values not used by any entry can be removed. New annotation fields appear in the detail panel, the table and Browse.':'The current annotation scheme of the corpus.')+(ed?' A new category field belongs to the corpus selected under Dataset: '+(scopeCorpus()==='hy'?'HAI / YE':'得')+'.':'')+'</p>';
   h+=S.fields.map(f=>{
     const cm=counts[f.key]||new Map();
-    let o='<div class="sf"><div class="sf-h"><b>'+esc(f.label)+'</b><span class="badge">'+typeL[f.type]+'</span><span class="badge">'+(groupL[f.group]||'Annotation')+'</span>'+(ed&&f.key!=='translation'&&!SCOPE_KEYS.includes(f.key)?'<label class="chk"><input type="checkbox" data-show="'+esc(f.key)+'"'+(f.show!==false?' checked':'')+'> Table column by default</label>':'')+'</div>';
+    let o='<div class="sf"><div class="sf-h"><b>'+esc(f.label)+'</b><span class="badge">'+typeL[f.type]+'</span><span class="badge">'+(groupL[f.group]||'Annotation')+'</span>'+(f.group==='anno'?'<span class="badge">'+((f.corpus||'de')==='hy'?'HAI / YE datasets':'得 datasets')+'</span>':'')+(ed&&f.key!=='translation'&&!SCOPE_KEYS.includes(f.key)?'<label class="chk"><input type="checkbox" data-show="'+esc(f.key)+'"'+(f.show!==false?' checked':'')+'> Table column by default</label>':'')+'</div>';
     if(f.type==='cat'&&f.key!=='work'&&f.key!=='period'){
       o+='<div class="sf-opts">'+optionsFor(f).map(v=>{ const n=cm.get(v)||0; const inOpt=(f.options||[]).includes(v); const lock=SCOPE_KEYS.includes(f.key); return '<span class="sopt"><span class="sw" style="background:'+catColor(f,v)+'"></span>'+(ed&&!lock?'<button type="button" class="sl ed" data-ren="'+esc(f.key)+'" data-v="'+esc(v)+'" title="Rename">'+esc(v)+'</button>':'<span class="sl">'+esc(v)+'</span>')+'<span class="sc">'+n+'</span>'+(ed&&!lock&&!n&&inOpt?'<button type="button" class="x" data-delopt="'+esc(f.key)+'" data-v="'+esc(v)+'" aria-label="Remove value '+esc(v)+'">×</button>':'')+'</span>'; }).join('')+(ed&&!SCOPE_KEYS.includes(f.key)?'<button type="button" class="linkbtn" data-addopt="'+esc(f.key)+'">+ Add value</button>':'')+'</div>';
     } else if(f.type==='cat'){ o+='<p class="muted">'+optionsFor(f).length+' values, updated from the data</p>'; }
@@ -2158,7 +2201,8 @@ async function renameOption(key,oldV,newV){
 }
 
 /* ---------- stats ---------- */
-function workPeriods(){ const m=new Map(); for(const r of activeRows()){ if(!r.work||dsOf(r)!=='Main') continue; if(!m.has(r.work)) m.set(r.work,new Map()); const c=m.get(r.work); const p=val(r,'period'); c.set(p,(c.get(p)||0)+1); } const out=new Map(Object.entries(S.metaRemote.sources&&S.metaRemote.sources.periods||{})); for(const [w,c] of m){ let best='',bn=-1; for(const [p,n] of c) if(p&&n>bn){ best=p; bn=n; } if(best) out.set(w,best); } return out; }
+/* A work's period is the most frequent period of its Main entries; a work with none (e.g. only HAI or YE entries) takes that of its other entries. */
+function workPeriods(){ const main=new Map(), other=new Map(); for(const r of activeRows()){ if(!r.work) continue; const m=dsOf(r)==='Main'?main:other; if(!m.has(r.work)) m.set(r.work,new Map()); const c=m.get(r.work); const p=val(r,'period'); c.set(p,(c.get(p)||0)+1); } const out=new Map(Object.entries(S.metaRemote.sources&&S.metaRemote.sources.periods||{})); for(const [w,c] of [...other].filter(([w])=>!main.has(w)).concat([...main])){ let best='',bn=-1; for(const [p,n] of c) if(p&&n>bn){ best=p; bn=n; } if(best) out.set(w,best); } return out; }
 function orderVals(f,list){ const has=new Map(); for(const r of list){ const v=val(r,f.key); has.set(v,(has.get(v)||0)+1); } const vals=optionsFor(f).filter(v=>has.has(v)); if(has.has('')) vals.push(''); return vals; }
 function renderStats(){
   const sv=$('#statsView');
@@ -2166,14 +2210,18 @@ function renderStats(){
   const shown=filtered(null); S.list=shown.map(r=>r.id);
   let list=countable(shown); const nTbv=shown.length-list.length;
   $('#count').textContent=countText(list.length,countable(scopeRows()).length);
-  const cats=S.fields.filter(f=>f.type==='cat'&&!SCOPE_KEYS.includes(f.key));
-  const rf=F(S.pivot.row)||F('period'), cf=F(S.pivot.col)||F('use');
+  const sc=scopeCorpus(), hy=sc==='hy';
+  const cats=S.fields.filter(f=>f.type==='cat'&&!SCOPE_KEYS.includes(f.key)&&fieldIn(f,sc));
+  const inCats=k=>cats.some(f=>f.key===k);
+  const rf=inCats(S.pivot.row)?F(S.pivot.row):F('period'), cf=inCats(S.pivot.col)?F(S.pivot.col):F(hy?'useHaiYe':'use')||F('period');
+  /* Rates for HAI and YE use only the characters of texts that were searched for 还 and 也 (see Corpus size). */
+  const SRC=hy?Object.assign({},S.metaRemote.sources&&S.metaRemote.sources.charsHaiYe||{}):S.sources;
   if(!S.inclNA) list=list.filter(r=>!(rf.key!=='period'&&isNA(val(r,rf.key)))&&!(cf.key!=='period'&&isNA(val(r,cf.key))));
   const per10kOK=rf.key==='period'||rf.key==='work'; if(!per10kOK&&S.pivot.mode==='per10k') S.pivot.mode='count';
   const rv=orderVals(rf,list), cv=orderVals(cf,list);
   const M=new Map(); for(const r of list){ const k=val(r,rf.key)+'\u0000'+val(r,cf.key); M.set(k,(M.get(k)||0)+1); }
   const wp=workPeriods();
-  const chars=v=>{ if(rf.key==='work') return +S.sources[v]||0; let s=0; for(const [w,p] of wp) if(p===v) s+=(+S.sources[w]||0); return s; };
+  const chars=v=>{ if(rf.key==='work') return +SRC[v]||0; let s=0; for(const [w,p] of wp) if(p===v) s+=(+SRC[w]||0); return s; };
   const rowTot=v=>{ let t=0; for(const c of cv) t+=M.get(v+'\u0000'+c)||0; return t; };
   const fmt=(n,v)=>{ if(S.pivot.mode==='row'){ const t=rowTot(v); return t?(n/t*100).toFixed(2)+'%':'—'; } if(S.pivot.mode==='per10k'){ const ch=chars(v); return ch?(n/ch*1e4).toFixed(2):'—'; } return String(n); };
   const vv=(n,v)=>{ if(S.pivot.mode==='row'){ const t=rowTot(v); return t?n/t:0; } if(S.pivot.mode==='per10k'){ const ch=chars(v); return ch?n/ch:0; } return n; };
@@ -2196,11 +2244,14 @@ function renderStats(){
   let h='<div><h2 class="st-h">Cross-tabulation</h2><p class="muted">Based on the '+list.length+' entries in the current results; recalculates whenever Browse or the search changes. Replaces the Summary sheet.'+(nTbv?' <span class="tbv-note">'+nTbv+' '+(nTbv===1?'entry':'entries')+' to be verified '+(nTbv===1?'is':'are')+' left out of all statistics.</span>':'')+'</p></div>';
   h+='<div class="st-ctl"><label>Rows <select id="pvRow">'+opt(rf.key)+'</select></label><label>Columns <select id="pvCol">'+opt(cf.key)+'</select></label><span class="seg2" role="group" aria-label="Values"><button type="button" data-pm="count" aria-pressed="'+(S.pivot.mode==='count')+'">Count</button><button type="button" data-pm="row" aria-pressed="'+(S.pivot.mode==='row')+'">Row %</button><button type="button" data-pm="per10k" aria-pressed="'+(S.pivot.mode==='per10k')+'"'+(per10kOK?'':' disabled title="Available when rows are Period or Work Title"')+'>Per 10k chars</button></span><label class="chk" for="inclNA2"><input type="checkbox" id="inclNA2"'+(S.inclNA?' checked':'')+'> Include unannotated</label><button type="button" class="btn sm" id="pvCopy">Copy as TSV</button></div>';
   h+='<div id="copyFallback"></div><div class="tblwrap"><table class="pv"><thead><tr><th class="rh">'+esc(rf.label)+' \\ '+esc(cf.label)+'</th>'+cv.map(v=>'<th'+(naV(v)?' class="na"':'')+'>'+esc(optLabel(cf,v))+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+tb+'</tbody></table></div>';
-  const works=new Map(Object.keys(S.sources).map(w=>[w,0])); for(const r of activeRows()){ if(r.work&&dsOf(r)==='Main'){ if(!works.has(r.work)) works.set(r.work,0); if(statRow(r)) works.set(r.work,works.get(r.work)+1); } }
+  const sizeDs=hy?S.dataset:'Main';
+  const works=new Map(Object.keys(SRC).map(w=>[w,0])); for(const r of activeRows()){ if(r.work&&dsOf(r)===sizeDs){ if(!works.has(r.work)) works.set(r.work,0); if(statRow(r)) works.set(r.work,works.get(r.work)+1); } }
   const wl=[...works.keys()].sort((a,b)=>periodKey(wp.get(a))-periodKey(wp.get(b))||coll.compare(a,b));
   let sumC=0,sumN=0;
-  const rows=wl.map(w=>{ const n=works.get(w), c=+S.sources[w]||0; sumN+=n; sumC+=c; return '<tr><th class="rh">'+esc(w)+'</th><td class="rh">'+esc(periodShort(wp.get(w)))+'</td><td>'+n+'</td><td>'+(S.writable?'<input type="number" min="0" step="1" data-src="'+esc(w)+'" value="'+(c||'')+'" aria-label="'+esc(w)+' character count">':(c||'—'))+'</td><td>'+(c?(n/c*1e4).toFixed(2):'—')+'</td></tr>'; }).join('');
-  h+='<div><h2 class="st-h">Corpus size</h2><p class="muted">Counts cover the Main dataset in both registers. Text characters accumulate after each upload is processed, including works whose entries are still to be verified; headings, punctuation and excluded sections are left out. Repeated uploads of the same text are counted once. Entry counts and rates use verified entries only, excluding trash.'+(S.writable?' Character totals can be edited here.':'')+'</p></div><div class="tblwrap"><table class="pv"><thead><tr><th class="rh">Work Title</th><th class="rh">Period</th><th>Entries</th><th>Characters</th><th>Entries per 10k chars</th></tr></thead><tbody>'+(rows||'<tr><td class="rh" colspan="5">No data yet</td></tr>')+'</tbody><tfoot><tr class="tot"><th class="rh">Total</th><td></td><td>'+sumN+'</td><td>'+(sumC||'—')+'</td><td></td></tr></tfoot></table></div>';
+  const rows=wl.map(w=>{ const n=works.get(w), c=+SRC[w]||0; sumN+=n; sumC+=c; return '<tr><th class="rh">'+esc(w)+'</th><td class="rh">'+esc(periodShort(wp.get(w)))+'</td><td>'+n+'</td><td>'+(S.writable&&!hy?'<input type="number" min="0" step="1" data-src="'+esc(w)+'" value="'+(c||'')+'" aria-label="'+esc(w)+' character count">':(c||'—'))+'</td><td>'+(c?(n/c*1e4).toFixed(2):'—')+'</td></tr>'; }).join('');
+  const sizeNote=hy?'Counts cover the '+dsLabel(sizeDs)+' dataset in both registers. Characters are those of the texts uploaded with “Also add 还 and 也” on, the only texts searched for 还 and 也; headings, punctuation and excluded sections are left out, and repeated uploads count once. Entry counts and rates use verified entries only, excluding trash.'
+    :'Counts cover the Main dataset in both registers. Text characters accumulate after each upload is processed, including works whose entries are still to be verified; headings, punctuation and excluded sections are left out. Repeated uploads of the same text are counted once. Entry counts and rates use verified entries only, excluding trash.'+(S.writable?' Character totals can be edited here.':'');
+  h+='<div><h2 class="st-h">Corpus size</h2><p class="muted">'+sizeNote+'</p></div><div class="tblwrap"><table class="pv"><thead><tr><th class="rh">Work Title</th><th class="rh">Period</th><th>Entries</th><th>Characters</th><th>Entries per 10k chars</th></tr></thead><tbody>'+(rows||'<tr><td class="rh" colspan="5">No data yet</td></tr>')+'</tbody><tfoot><tr class="tot"><th class="rh">Total</th><td></td><td>'+sumN+'</td><td>'+(sumC||'—')+'</td><td></td></tr></tfoot></table></div>';
   const ae=document.activeElement; const keep=ae&&ae.dataset&&ae.dataset.src;
   sv.innerHTML=h;
   if(keep){ const n=sv.querySelector('input[data-src="'+CSS.escape(keep)+'"]'); if(n) n.focus(); }
@@ -2357,7 +2408,7 @@ function bind(){
   });
   const ib=$('#impBody');
   ib.addEventListener('input',e=>{ const t=e.target; if(t.id==='txInstructions'){ TX.additionalInstructions=t.value; return; } if(t.dataset.tx===undefined) return;
-    TX.meta[t.dataset.tx]=t.value;
+    TX.meta[t.dataset.tx]=t.value; if(t.dataset.tx==='period') updHy();
     if(t.dataset.tx==='work'&&optionsFor(F('work')).includes(t.value.trim())){ const wm=workMeta(t.value.trim()); for(const k of ['period','register','date']) if(wm[k]&&!TX.meta[k+'Touched']) TX.meta[k]=wm[k]; renderImport(); const w=$('#impBody [data-tx="work"]'); if(w){ w.focus(); w.setSelectionRange(w.value.length,w.value.length); } return; }
     if(t.dataset.tx!=='work') TX.meta[t.dataset.tx+'Touched']=true;
     const ready=TX.text&&TX.stats&&TX.stats.de&&TX.meta.work.trim()&&TX.meta.period.trim(); const b=$('#impFoot [data-x="txcommit"]'); if(b) b.disabled=!ready; });
@@ -2366,6 +2417,7 @@ function bind(){
     if(t.dataset.tx!==undefined&&t.tagName==='SELECT'){ TX.meta[t.dataset.tx]=t.value; TX.meta[t.dataset.tx+'Touched']=true; return; }
     if(t.id==='txModel'){ TX.model=t.value; return; }
     if(t.id==='txCheck'){ TX.checkOnly=t.checked; renderImport(); return; }
+    if(t.id==='txHy'){ TX.haiYe=t.checked; updHy(); return; }
     if(t.id==='impFile'&&t.files&&t.files[0]){ readWorkbook(t.files[0]); return; }
     if(t.dataset.inc!==undefined){ IMP.sheets[+t.dataset.inc].include=t.checked; renderImport(); return; }
     if(t.dataset.reg!==undefined){ IMP.sheets[+t.dataset.reg].register=t.value; renderImport(); return; }
@@ -2396,7 +2448,7 @@ function bind(){
       let done=false; const fin=async()=>{ if(done) return; done=true; const v=inp.value.replace(/\s+/g,' ').trim(); const f=F(key); if(v&&!optionsFor(f).includes(v)){ f.options=(f.options||[]).concat([v]); bump(); schedule(); try{ await saveSchema(); }catch(err){ toastErr(err,'Not saved'); } } renderSchema(); };
       inp.addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); fin(); } else if(ev.key==='Escape'){ ev.stopPropagation(); inp.value=''; fin(); } }); inp.addEventListener('blur',fin); return; }
     if(e.target.id==='nfAdd'){ const label=$('#nfLabel').value.trim(); if(!label){ $('#nfLabel').focus(); return; } let key='x_'+slug(label); let j=2; while(F(key)) key='x_'+slug(label)+'_'+(j++); const type=$('#nfType').value;
-      S.fields.push(type==='cat'?{key,label,type:'cat',group:'anno',options:[],show:true}:{key,label,type:'long',group:'notes',show:true}); bump(); renderSchema(); schedule(); if(S.openId&&!S.dirty) renderDrawer();
+      S.fields.push(type==='cat'?{key,label,type:'cat',group:'anno',corpus:scopeCorpus(),options:[],show:true}:{key,label,type:'long',group:'notes',show:true}); bump(); renderSchema(); schedule(); if(S.openId&&!S.dirty) renderDrawer();
       try{ await saveSchema(); $('#schNote').textContent='Added field “'+label+'”'; }catch(err){ toastErr(err,'Field not saved'); } }
   });
 
@@ -2446,10 +2498,11 @@ function mergeSchema(fields){
   for(const f of out){
     const d=DEFAULT_FIELDS.find(x=>x.key===f.key); if(!d) continue;
     if(LEGACY_LABELS[f.key]&&LEGACY_LABELS[f.key].includes(f.label)) f.label=d.label;
+    if(d.corpus&&!f.corpus) f.corpus=d.corpus;
     if(LEGACY_DROP[f.key]&&Array.isArray(f.options)){ const drop=LEGACY_DROP[f.key]; f.options=d.options.concat(f.options.filter(v=>!knownLabel(v,drop)&&!d.options.includes(v))); }
   }
   for(const d of DEFAULT_FIELDS){ if(out.some(f=>f.key===d.key)) continue;
-    const after={formParticle:'form',linkerComplement:'formParticle'}[d.key];
+    const after={formParticle:'form',linkerComplement:'formParticle',useHaiYe:'argument'}[d.key];
     if(after) out.splice(out.findIndex(f=>f.key===after)+1,0,clone(d)); else out.push(clone(d));
   }
   return out;
