@@ -6,6 +6,7 @@
 <title>DE/DEI Corpus · Mingyang Bian</title>
 <meta name="description" content="The DE/DEI Corpus: an annotated diachronic corpus of Chinese 得 (DE/DEI), from Classical to Modern Chinese.">
 <meta name="author" content="Mingyang Bian">
+<meta name="dedei-build" content="46adc204c94b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='1.5' fill='%23C8472F'/%3E%3C/svg%3E">
 <script src="config.js"></script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "c452ebd4bb47403d8e4e0c3c75409bb0"}'></script><!-- End Cloudflare Web Analytics -->
@@ -241,6 +242,7 @@ ol.auth-steps li+li{margin-top:6px}
 .banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding-block:8px;background:color-mix(in srgb,var(--mark) 55%,var(--surface));border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink)}
 .banner b{font-weight:600}
 .banner .btn{margin-left:auto}
+.banner.upd{flex:0 0 auto}
 
 /* table */
 table.grid{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
@@ -447,6 +449,7 @@ table.pv{border-collapse:collapse;width:max-content;min-width:100%;font-size:12.
 <body>
 
 <div id="app">
+  <div class="banner gut upd" id="updBar" role="status" hidden><span>This page has been updated since it was loaded. Save any open edits, then reload to get the new version.</span><button type="button" class="btn sm" id="updReload">Reload</button></div>
   <header class="topbar gut">
     <div class="brand">
       <div class="seal" aria-hidden="true">DE</div>
@@ -1581,9 +1584,17 @@ function applyFile(p,d){
   else if(p===META_DIR+'sources.json') applyMeta('sources',d);
 }
 const tracked=p=>(p.startsWith(ENTRY_DIR)&&p.endsWith('.json')&&p.indexOf('/',ENTRY_DIR.length)<0)||p===META_DIR+'schema.json'||p===META_DIR+'sources.json';
+/* The build stamps the page and the snapshot with the same fingerprint of the page's code. A browser may keep an
+   older copy of the page for some minutes after an update, while the snapshot is always fetched fresh, so a
+   mismatch offers a reload. A page left open checks the fingerprint again when its tab comes back into view. */
+const PAGE_BUILD=(()=>{ try{ const m=document.querySelector('meta[name="dedei-build"]'); return (m&&m.content)||''; }catch(e){ return ''; } })();
+let buildChecked=0;
+function checkBuild(v){ v=String(v||'').trim(); if(!PAGE_BUILD||!v||v===PAGE_BUILD||S.newBuild) return; S.newBuild=v; const b=$('#updBar'); if(b) b.hidden=false; }
+async function pollBuild(){ if(!PAGE_BUILD||S.newBuild||Date.now()-buildChecked<3e5) return; buildChecked=Date.now(); try{ const r=await fetch('BUILD',{cache:'no-cache'}); if(r.ok) checkBuild(await r.text()); }catch(e){} }
 async function loadBundle(){
   const res=await fetch(CFG.bundle,{cache:'no-cache'}); if(!res.ok) throw new Error('bundle '+res.status);
   const b=await res.json();
+  checkBuild(b.app); buildChecked=Date.now();
   for(const [id,row] of Object.entries(b.entries||{})) S.remote.set(id,splitLegacyForm(row));
   for(const [p,sha] of Object.entries(b.blobs||{})) S.blob.set(p,sha);
   const m=b.meta||{}; applyMeta('schema',m.schema); applyMeta('sources',m.sources);
@@ -2320,6 +2331,8 @@ function bind(){
   $('#inclNA').addEventListener('change',e=>setInclNA(e.target.checked));
   $('#stripToggle').addEventListener('click',()=>{ S.stripOpen=!S.stripOpen; store.set('strip',S.stripOpen); schedule(); });
   $('#stripBody').addEventListener('click',e=>{ const b=e.target.closest('.pcol'); if(b) togglePeriod(b.dataset.p); });
+  $('#updReload').addEventListener('click',()=>location.reload());
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') pollBuild(); });
   document.addEventListener('click',e=>{ const b=e.target.closest('[data-act]'); if(!b) return; if(b.dataset.act==='import') openImport(); else if(b.dataset.act==='new') newRow(); });
 
   // table
