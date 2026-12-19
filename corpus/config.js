@@ -7,6 +7,7 @@ window.DEDEI_CONFIG = {
   branch: 'main',
   appClientId: 'Iv23live3oqfP0oSBKCJ',   // Client ID of the GitHub App
   authRelay: 'https://dedei-auth.bianmingyang1999.workers.dev',   // sign-in relay (relay/worker.js)
+  explainRelay: '',         // "Explain this!" for collaborators; empty: the sign-in relay's /explain (README, "Explain this!")
   bundle: 'corpus.json',    // published snapshot read by visitors, built by scripts/build.mjs
   pollSeconds: 60           // how often signed-in collaborators check GitHub for other people's changes
 };

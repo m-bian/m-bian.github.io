@@ -6,10 +6,10 @@
 <title>DE/DEI Corpus · Mingyang Bian</title>
 <meta name="description" content="The DE/DEI Corpus: an annotated diachronic corpus of Chinese 得 (DE/DEI), from Classical to Modern Chinese.">
 <meta name="author" content="Mingyang Bian">
-<meta name="dedei-build" content="46adc204c94b">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6lm3+2VsL+xnqRd/ByfkU0n3qqVcb63EwJQiYc6bf8g=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://cloudflareinsights.com https://dedei-auth.bianmingyang1999.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="dedei-build" content="ffc1092dc0ee">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='1.5' fill='%23C8472F'/%3E%3C/svg%3E">
 <script src="config.js"></script>
-<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "c452ebd4bb47403d8e4e0c3c75409bb0"}'></script><!-- End Cloudflare Web Analytics -->
 <style>
 /* Layout: library-style browser — fixed masthead; below it one scrolling column: facet rows (Browse), labeled diachronic chart, sticky results bar, entry table; vermilion-marked detail drawer at right */
 :root{
@@ -135,6 +135,24 @@ details.dr-mr[open] summary h3::before{content:"▾"}
 .mr-sent{color:var(--ink);background:var(--mark);border-radius:2px}
 .mr-src,.mr-ex{font-size:12px}
 .mr-alt{margin:2px 0 0;padding-left:18px}
+.mr-ev .zh-s{font:14px var(--f-zh);color:var(--ink)}
+/* Secondary Flavor: second-tier values next to the primary one */
+.mseg .opt.on{background:var(--ink-2);border-color:var(--ink-2);color:var(--surface)}
+.warn-s{margin:6px 0 0;font-size:12px;color:var(--zhu)}
+.hint-s{margin:5px 0 0;font-size:11.5px}
+.sec-v{color:var(--ink-3);font-size:12px;white-space:nowrap}
+.sec-t{display:block;margin:2px 0 0 -4px;font-weight:400;font-size:11.5px;color:var(--ink-3)}
+.sec-t[aria-pressed="false"]{color:var(--vf)}
+.st-h + .muted .sec-t,.muted .sec-t{display:inline;margin:0;font-size:inherit}
+/* Explain this! */
+.dr-ex .btn{margin-top:2px}
+.ex-b{display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.55}
+.ex-b p{margin:0 0 4px}
+.ex-ctx{color:var(--ink-2);max-width:66ch}
+.ex-s{background:var(--mark);color:var(--ink);border-radius:2px;padding:0 1px}
+.ex-n{margin:0 0 4px;padding-left:18px}
+.ex-n li{margin:2px 0}
+.ex-meta{font-size:11.5px}
 .mr-conf{display:inline-block;margin-left:6px;padding:0 6px;border-radius:3px;font:500 10.5px/16px var(--f-ui);background:var(--surface-2);color:var(--ink-2)}
 .mr-conf.c-low{background:var(--zhu-soft);color:var(--zhu)}
 .choose{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -594,7 +612,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const coll=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
 const store={get(k,d){try{const v=localStorage.getItem('dedei.'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem('dedei.'+k,JSON.stringify(v));}catch(e){}}};
 
-const PARTICLE_VALUES=['Only','Still','Also'];
+/* Must: the necessity modals 须 and 必 before 得 (须得, 必得, 必须得). */
+const PARTICLE_VALUES=['Only','Still','Also','Must'];
 const LINKER_COMPLEMENTS=['Proposition','Nominal','Adjective','Verb'];
 const CO_PARTICLES=['Opaque','Transparent','Bare'];
 const DEFAULT_FIELDS=[
@@ -613,6 +632,9 @@ const DEFAULT_FIELDS=[
   {key:'linkerComplement',label:'Linker Complement',type:'cat',group:'anno',options:LINKER_COMPLEMENTS,show:true},
   {key:'force',label:'Force',type:'cat',group:'anno',options:['Possibility','Necessity'],show:true},
   {key:'flavor',label:'Flavor',type:'cat',group:'anno',options:['Circumstantial','Deontic','Ability','Teleological','Bouletic','Epistemic','Need-based'],show:true},
+  /* Further Flavors of an entry besides the primary one, from Flavor's value list, stored as "A; B". Statistics count them
+     with the primary Flavor unless "incl. secondary" is switched off. */
+  {key:'flavorSecondary',label:'Secondary Flavor',type:'multi',of:'flavor',group:'anno',show:false},
   {key:'anchoring',label:'Individual Anchoring',type:'cat',group:'anno',options:['Yes','No','Unclear'],show:true},
   {key:'beneficiary',label:'Subject a Beneficiary',type:'cat',group:'anno',options:['Yes','No','Unclear'],show:true},
   {key:'particle',label:'Co-occurring Particle',type:'cat',group:'anno',options:CO_PARTICLES,show:true},
@@ -633,7 +655,8 @@ const ALIASES={
   date:['time','date'],work:['work title','work','title'],section:['section','chapter'],
   text:['main text','text','sentence'],translation:['translation (context)','translation'],
   gloss:['glossing','gloss','glosses','interlinear gloss','word-by-word gloss','word-by-word glosses'],
-  use:['use of de','use of dei','use of de/dei','use'],form:['form'],force:['force'],flavor:['flavor','flavour'],
+  use:['use of de','use of dei','use of de/dei','use'],form:['form'],force:['force'],flavor:['flavor','flavour','primary flavor','primary flavour'],
+  flavorSecondary:['secondary flavor','secondary flavour','secondary flavors','secondary flavours','flavor (secondary)','other flavors'],
   anchoring:['individual anchoring','anchoring'],beneficiary:['subject a beneficiary','subject a beneficiary?','is the subject a beneficiary?','is the subject a beneficiary','beneficiary'],
   formParticle:['particle','formparticle'],linkerComplement:['linker complement','linkercomplement'],
   useHaiYe:['use of hai/ye','use of hai / ye','use of hai','use of ye','use of 还/也'],
@@ -650,6 +673,7 @@ const S={
   facets:{},register:'Colloquial',dataset:'Main',q:'',regex:false,gq:null,sort:null,trash:false,
   moreOpen:store.get('more',false),hlOnly:false,tbvOnly:false,autoCache:new Map(),mrOpen:false,scale:store.get('scale','share'),inclNA:store.get('inclNA',true),
   view:'table',showOrig:store.get('showOrig',true),showTrans:store.get('showTrans',true),colPref:store.get('cols',{}),
+  countSecondary:store.get('countSecondary',true),explain:new Map(),
   stackBy:store.get('stackBy','use'),stripOpen:store.get('strip',true),
   selected:new Set(),list:[],renderLimit:150,rendered:0,cols:[],
   openId:null,isNew:false,orig:null,draft:null,dirty:false,drawerRow:null,navIds:[],guardFn:null,confirmPurge:false,saving:false,
@@ -660,6 +684,25 @@ const F=k=>S.fields.find(f=>f.key===k);
 const bump=()=>{S.ver++;};
 const val=(r,k)=>r[k]==null?'':String(r[k]).trim();
 const isNA=v=>v===''||v==='NA';
+/* A "multi" field (Secondary Flavor) holds further values of another category field ("of": Flavor), stored as "A; B".
+   Only ";" separates: values may contain "/" or "," (N/A, "Need/Desire"). normMulti also splits commas, but only
+   between existing values. */
+const MULTI_SEP=/\s*[;；]\s*/;
+const splitMulti=v=>String(v==null?'':v).split(MULTI_SEP).map(x=>x.trim()).filter(Boolean);
+function secondaryOf(key){ return S.fields.find(f=>f.type==='multi'&&f.of===key)||null; }
+/* A value of a field that a multi field draws on cannot contain ";": in the multi field it would be read back as two values. */
+function multiSafe(key,v){
+  const sec=secondaryOf(key); if(!sec||!/[;；]/.test(String(v||''))) return true;
+  toast('A '+((F(key)||{}).label||key)+' value cannot contain “;”: it separates the values of '+sec.label); return false;
+}
+/* The values a category field has for statistics and filters: the primary value and, while secondary values are
+   counted, those of its multi field. An entry with neither counts as Unannotated (''). */
+function catVals(r,key){
+  const v=val(r,key), sec=S.countSecondary?secondaryOf(key):null; if(!sec) return [v];
+  const out=v?[v]:[]; for(const x of splitMulti(r[sec.key])) if(!out.includes(x)) out.push(x);
+  return out.length?out:[''];
+}
+const multiCounted=key=>!!(S.countSecondary&&secondaryOf(key));
 /* Machine-made entries carry status "to be verified" until an annotator clears it. They are listed and marked
    for everyone, but no statistic counts them: facet counts, the chart and the Statistics tab leave them out. */
 const TBV='to be verified';
@@ -777,8 +820,10 @@ function normCat(f,v){
    - Older sheets sometimes used the heading “Particle” for Co-occurring Particle.
    - Comment / Query is folded into Note. */
 const ANNO_KEYS=['use','form','formParticle','linkerComplement','force','flavor','anchoring','beneficiary','particle','argument','useHaiYe'];
-const NA_RE=/^(na|n\/a|n\.a\.?)$/i;
-const FORM_MERGE={'negated (verb inversion)':['Negated','Verb inversion'],'double modal':['Affirmative','Double modal']};
+/* NA, N/A, N / A, n.a., n. a. Callers trim the value first. */
+const NA_RE=/^(na|n\s*\/\s*a|n\.\s*a\.?)$/i;
+/* [Form, note, Particle]: “Double modal” (须得, 必得) is a necessity modal before 得, now Particle Must. */
+const FORM_MERGE={'negated (verb inversion)':['Negated','Verb inversion'],'double modal':['Affirmative','Double modal','Must']};
 function knownLabel(value,labels){ const lower=String(value||'').trim().toLowerCase(); return labels.find(label=>label.toLowerCase()===lower); }
 function addNote(o,tag){ const cur=String(o.note==null?'':o.note).trim(); if(cur.toLowerCase().includes(tag.toLowerCase())) return; o.note=cur?cur+'; '+tag:tag; }
 function moveLegacyValue(o,from,to,value,label){
@@ -811,7 +856,7 @@ function normalizeAnno(src){
   if('comment' in o){ const parts=[o.note,o.comment].map(x=>String(x==null?'':x).replace(/\r\n?/g,'\n').trim()).filter(Boolean); o.note=parts.join('; '); delete o.comment; }
   for(const k of ANNO_KEYS){ if(!(k in o)) continue; let v=String(o[k]==null?'':o[k]).replace(/\s+/g,' ').trim(); if(NA_RE.test(v)) v=''; o[k]=v; }
   const fm=o.form?FORM_MERGE[o.form.toLowerCase()]:null;
-  if(fm){ o.form=fm[0]; addNote(o,fm[1]); }
+  if(fm){ o.form=fm[0]; addNote(o,fm[1]); if(fm[2]&&!val(o,'formParticle')) o.formParticle=fm[2]; }
   const co=knownLabel(o.formParticle,CO_PARTICLES);
   if(co) moveLegacyValue(o,'formParticle','particle',co,'Co-occurring Particle');
   o=splitLegacyForm(o);
@@ -826,7 +871,24 @@ function normalizeAnno(src){
     if(!o[k]) continue; const [nv,keep]=ynu(o[k],k);
     if(keep) addNote(o,(k==='anchoring'?'Anchoring: ':'Beneficiary: ')+o[k]); o[k]=nv;
   }
+  for(const f of S.fields) if(f.type==='multi'&&(f.key in o)) o[f.key]=normMulti(f,o[f.key],val(o,f.of));
   return o;
+}
+
+/* A multi field's values in the order of the value list it draws on, without the primary value, NA or repeats.
+   The whole cell is checked for NA first, then each part. Spreadsheets often list values with commas or 、
+   (“Deontic, Teleological”): such a part is split only when every piece is an existing value (or NA), so that a
+   value like “Need/Desire” or an unknown phrase stays whole. */
+const MULTI_SOFT=/\s*[,，、]\s*/;
+function normMulti(f,v,primary){
+  const base=F(f.of); const out=[]; const all=String(v==null?'':v).replace(/\s+/g,' ').trim();
+  if(NA_RE.test(all)) return '';
+  const order=base?optionsFor(base):[], known=x=>order.includes(normCat(base,x));
+  const pieces=part=>{ const raw=part.split(MULTI_SOFT), bits=raw.filter(Boolean);
+    return base&&raw.length>1&&bits.length&&!known(part)&&bits.every(b=>NA_RE.test(b)||known(b))?bits:[part]; };
+  for(const part of splitMulti(all)) for(const x of pieces(part)){ const n=base?normCat(base,x):x; if(!n||NA_RE.test(n)||n===primary||out.includes(n)) continue; out.push(n); }
+  const at=x=>{ const i=order.indexOf(x); return i<0?1e4:i; };
+  return out.sort((a,b)=>at(a)-at(b)||coll.compare(a,b)).join('; ');
 }
 
 /* ---------- scope & filtering ---------- */
@@ -855,7 +917,7 @@ function activeFacets(except){ return Object.entries(S.facets).filter(([k,set])=
 function filtered(except){
   const g=S.gq, keys=globalKeys(), fs=activeFacets(except);
   const hl=S.hlOnly&&hlVisible(), tv=tbvOnly();
-  return scopeRows().filter(r=>(!hl||r.highlight)&&(!tv||isTBV(r))&&passGlobal(r,g,keys)&&fs.every(([k,set])=>set.has(val(r,k))));
+  return scopeRows().filter(r=>(!hl||r.highlight)&&(!tv||isTBV(r))&&passGlobal(r,g,keys)&&fs.every(([k,set])=>catVals(r,k).some(v=>set.has(v))));
 }
 function tbvOnly(){ return S.tbvOnly&&hlVisible(); }
 /* Rows a statistic may count. Facet counts follow the listed rows while "Only to be verified" is on,
@@ -933,16 +995,22 @@ function renderTop(){
 /* ---------- browse (facets) ---------- */
 function facetRow(f,sub){
   const set=S.facets[f.key]; const cnt=new Map(); const tv=tbvOnly();
-  for(const r of filtered(f.key)){ if(!tv&&isTBV(r)) continue; const v=val(r,f.key); cnt.set(v,(cnt.get(v)||0)+1); }
-  const present=new Set(); for(const r of scopeRows()) present.add(val(r,f.key));
+  for(const r of filtered(f.key)){ if(!tv&&isTBV(r)) continue; for(const v of catVals(r,f.key)) cnt.set(v,(cnt.get(v)||0)+1); }
+  const present=new Set(); for(const r of scopeRows()) for(const v of catVals(r,f.key)) present.add(v);
   const opts=optionsFor(f).filter(v=>present.has(v)); if(present.has('')) opts.push('');
   if(set) for(const v of set) if(!opts.includes(v)) opts.push(v);
   const any=!!(set&&set.size);
-  return '<div class="frow'+(sub?' sub':'')+'" data-k="'+esc(f.key)+'"><div class="flabel">'+esc(f.label)+'</div><div class="fopts" role="group" aria-label="'+esc(f.label)+'">'+
+  const sec=secondaryOf(f.key);
+  return '<div class="frow'+(sub?' sub':'')+'" data-k="'+esc(f.key)+'"><div class="flabel">'+esc(f.label)+(sec?secToggle(sec,true):'')+'</div><div class="fopts" role="group" aria-label="'+esc(f.label)+'">'+
     '<button type="button" class="fo all'+(any?'':' on')+'" data-all="1" aria-pressed="'+!any+'">All</button>'+
     opts.map(v=>{ const on=!!(set&&set.has(v)); const n=cnt.get(v)||0;
       return '<button type="button" class="fo'+(on?' on':'')+(n||on?'':' zero')+(v===''?' un':'')+'" data-v="'+esc(v)+'" aria-pressed="'+on+'">'+esc(optLabel(f,v))+'<span class="fc">'+n+'</span></button>'; }).join('')+
     '</div></div>';
+}
+/* The switch between counting primary and secondary values (default) and primary values only. */
+function secToggle(sec,small){
+  const on=S.countSecondary;
+  return '<button type="button" class="linkbtn sec-t'+(small?' sm':'')+'" data-sec="1" aria-pressed="'+on+'" title="'+esc(on?'Entries count under their '+sec.label.toLowerCase()+' values too. Click to count the primary value only.':'Only the primary value counts. Click to count '+sec.label.toLowerCase()+' values too.')+'">'+(on?'incl. secondary':'primary only')+'</button>';
 }
 function moreFields(){ const c=scopeCorpus(); return S.fields.filter(f=>f.type==='cat'&&!PRIMARY.includes(f.key)&&!SCOPE_KEYS.includes(f.key)&&f.key!=='work'&&fieldIn(f,c)); }
 function renderBrowse(){
@@ -980,10 +1048,12 @@ function renderStrip(){
   if(sel.dataset.sig!==want){ sel.innerHTML=want; sel.dataset.sig=want; } sel.value=sk;
   if(!S.ready||S.offline){ $('#stripBody').innerHTML=''; $('#legend').innerHTML=''; return; }
   const f=F(sk); const all0=filtered('period'); const base=countable(all0);
-  const nTbv=all0.length-base.length; const sn=$('#stripNote');
-  sn.textContent=nTbv?'Leaves out '+nTbv+' '+(nTbv===1?'entry':'entries')+' to be verified':''; sn.hidden=!nTbv;
+  const nTbv=all0.length-base.length; const sn=$('#stripNote'); const multi=multiCounted(f.key);
+  const notes=[]; if(nTbv) notes.push('Leaves out '+nTbv+' '+(nTbv===1?'entry':'entries')+' to be verified');
+  if(multi) notes.push('An entry with a '+secondaryOf(f.key).label.toLowerCase()+' counts once for each of its values, so n counts values');
+  sn.textContent=notes.join(' · '); sn.hidden=!notes.length;
   const per=new Map(), legendVals=new Map();
-  for(const r of base){ const v=val(r,f.key); if(!S.inclNA&&isNA(v)) continue; const p=val(r,'period'); if(!per.has(p)) per.set(p,new Map()); const m=per.get(p); m.set(v,(m.get(v)||0)+1); legendVals.set(v,(legendVals.get(v)||0)+1); }
+  for(const r of base){ const p=val(r,'period'); for(const v of catVals(r,f.key)){ if(!S.inclNA&&isNA(v)) continue; if(!per.has(p)) per.set(p,new Map()); const m=per.get(p); m.set(v,(m.get(v)||0)+1); legendVals.set(v,(legendVals.get(v)||0)+1); } }
   const present=new Set(scopeRows().map(r=>val(r,'period')));
   const periods=optionsFor(F('period')).filter(p=>present.has(p)); if(present.has('')) periods.push('');
   const opts=optionsFor(f).filter(v=>v!=='NA').concat(['NA','']);
@@ -1002,7 +1072,7 @@ function renderStrip(){
     const leads='<svg class="lead" width="'+(BW+12)+'" height="'+H+'" aria-hidden="true">'+labs.map(it=>'<path d="M'+BW+' '+it.c.toFixed(1)+'H'+(BW+4)+'L'+(BW+10)+' '+(it.y+LBL/2).toFixed(1)+'"/>').join('')+'</svg>';
     const lbls=labs.map(it=>'<span class="plb" style="top:'+it.y.toFixed(1)+'px" title="'+esc(optLabel(f,it.v)+': '+it.n+'/'+den+', '+pct(it.n,den))+'"><i style="background:'+catColor(f,it.v)+'"></i>'+it.n+'/'+den+', '+pct(it.n,den)+'</span>').join('');
     const all=(()=>{ let t=0; for(const r of base) if(val(r,'period')===p) t++; return t; })();
-    const nTxt='n = '+den+(den!==all?' <span title="'+(all-den)+' unannotated excluded">(of '+all+')</span>':'');
+    const nTxt=multi?'n = '+den+' <span title="Values counted for '+all+' entries">('+all+' entries)</span>':'n = '+den+(den!==all?' <span title="'+(all-den)+' unannotated excluded">(of '+all+')</span>':'');
     return '<button type="button" class="pcol'+(selSet&&selSet.has(p)?' on':'')+'" data-p="'+esc(p)+'" title="'+esc(optLabel(F('period'),p)+' — click to filter')+'"><span class="pn">'+nTxt+'</span><span class="pplot" style="height:'+H+'px">'+(den?segs+leads+lbls:'<span class="pnone">No entries</span>')+'</span><span class="plab">'+esc(periodShort(p))+'</span></button>';
   }).join(''):'<span class="hint">Periods appear here once entries are imported.</span>';
   $('#legend').innerHTML=opts.filter(v=>legendVals.has(v)).map(v=>'<span><i style="background:'+catColor(f,v)+'"></i>'+esc(optLabel(f,v))+' <span class="dim">'+legendVals.get(v)+'</span></span>').join('');
@@ -1060,10 +1130,13 @@ function cellHTML(f,r){
   if(k==='period') return '<td><span class="per">'+esc(periodShort(v))+'</span></td>';
   if(f.type==='long') return '<td class="c-long">'+(v?'<div class="clamp">'+hl(v,false)+'</div>':'')+'</td>';
   if(f.type==='cat'){
-    if(!v) return '<td></td>';
-    if(k===stackKey()) return '<td><span class="tag" style="--c:'+catColor(f,v)+'">'+esc(v)+'</span></td>';
-    return '<td'+(v==='NA'?' class="dim"':'')+'>'+esc(v)+'</td>';
+    const sec=secondaryOf(k), more=sec?splitMulti(r[sec.key]):[];
+    const extra=more.length?' <span class="sec-v" title="'+esc(sec.label)+'">+ '+esc(more.join(', '))+'</span>':'';
+    if(!v) return '<td>'+extra+'</td>';
+    if(k===stackKey()) return '<td><span class="tag" style="--c:'+catColor(f,v)+'">'+esc(v)+'</span>'+extra+'</td>';
+    return '<td'+(v==='NA'?' class="dim"':'')+'>'+esc(v)+extra+'</td>';
   }
+  if(f.type==='multi') return '<td class="c-short">'+esc(splitMulti(v).join(', '))+'</td>';
   return '<td class="c-short">'+esc(v||'')+'</td>';
 }
 function rowHTML(r,i,cols,sel){
@@ -1194,6 +1267,15 @@ function annoControl(f,v){
   const opts=optionsFor(f); if(v&&!opts.includes(v)) opts.push(v);
   return '<div class="seg" data-k="'+esc(f.key)+'" role="group" aria-label="'+esc(f.label)+'">'+opts.map(o=>'<button type="button" class="opt'+(o===v?' on':'')+'" data-v="'+esc(o)+'" aria-pressed="'+(o===v)+'">'+esc(o)+'</button>').join('')+'<button type="button" class="opt add" data-add="1" title="Add a value" aria-label="Add a value">+</button></div>';
 }
+/* Secondary values: any values of the primary field except the primary one; several can be on.
+   A primary typed as NA counts as none: saving clears it, so the warning must show before that. */
+function multiControl(f,v,primary){
+  if(NA_RE.test(String(primary||'').trim())) primary='';
+  const on=splitMulti(v), base=F(f.of), opts=optionsFor(base).filter(o=>o!==primary&&!NA_RE.test(o));
+  for(const x of on) if(!opts.includes(x)) opts.push(x);
+  return '<div class="seg mseg" data-k="'+esc(f.key)+'" role="group" aria-label="'+esc(f.label)+'">'+opts.map(o=>{ const sel=on.includes(o); return '<button type="button" class="opt'+(sel?' on':'')+'" data-mv="'+esc(o)+'" aria-pressed="'+sel+'">'+esc(o)+'</button>'; }).join('')+'</div>'
+    +(on.length&&!primary?'<p class="warn-s">Choose the primary '+esc(base?base.label:f.of)+' first.</p>':'<p class="dim hint-s">Further '+esc(base?base.label:f.of)+' values that also fit; optional.</p>');
+}
 function srcLine(d){
   return '<div class="l1">'+esc(periodShort(d.period))+' · '+esc(d.register||'Colloquial')+(d.dataset&&d.dataset!=='Main'?' · '+esc(d.dataset):'')+(d.date?' · '+esc(d.date):'')+'</div><div class="l2">'+esc(d.work||'(no work title)')+(d.section?'<span class="sep">›</span>'+esc(d.section):'')+'</div>';
 }
@@ -1203,8 +1285,9 @@ function renderDrawer(){
   const r=S.rows.get(S.openId)||{}; S.drawerRow=S.rows.get(S.openId)||null;
   const d=S.draft||pickFields(r); const ed=editable(); const idx=S.list.indexOf(S.openId), nav=drawerNav();
   const dk=kindOfDs(d.dataset||'Main'), dc=corpusOfDs(d.dataset||'Main'); S.drawerCorpus=dc;
-  const anno=S.fields.filter(f=>f.type==='cat'&&f.group!=='source'&&fieldIn(f,dc));
-  const notes=S.fields.filter(f=>f.type!=='cat'&&f.group!=='source'&&fieldIn(f,dc));
+  const anno=S.fields.filter(f=>(f.type==='cat'||f.type==='multi')&&f.group!=='source'&&fieldIn(f,dc));
+  /* A multi field is edited with its buttons above; a free-text box would let unlisted values in. */
+  const notes=S.fields.filter(f=>f.type!=='cat'&&f.type!=='multi'&&f.group!=='source'&&fieldIn(f,dc));
   const live=!S.isNew&&!r.deleted&&S.rows.has(S.openId);
   let h='<div class="dr-head"><div class="dr-pos">'+(S.isNew?'New entry':(idx>=0?(idx+1)+' / '+S.list.length:'Not in current results'))+(r.sample?' · sample':'')+(r.deleted?' · in trash':'')+(isTBV(r)&&!S.isNew&&!(S.writable&&live)?' · <span class="vtag">to be verified</span>':'')+(r.highlight&&hlVisible()&&!S.isNew?' · <span class="hl-tag" title="'+esc(r.highlightAt?fmtTime(r.highlightAt):'')+'">highlighted'+(r.highlightBy?' by @'+esc(r.highlightBy):'')+'</span>':'')+'</div><div class="dr-nav">'
     +(S.writable&&live&&isTBV(r)?'<button type="button" class="btn sm vfb" data-d="verify" title="Clear the “to be verified” mark once the translation, glossing and annotation are checked">✓ Mark verified</button>':'')
@@ -1216,6 +1299,7 @@ function renderDrawer(){
     const sib=siblingsOf(r);
     const ch=KIND[kindOf(r)].ch, uk=kindOf(r)==='DE'?'use':'useHaiYe';
     if(sib.length) h+='<p class="dr-sib"><span class="dim">Other '+ch+' in this sentence:</span> '+sib.map(s=>{ const t=targetOf(s); return '<button type="button" class="linkbtn" data-open="'+esc(s.id)+'">'+(t?ORD(t)+' '+ch:ch)+' · '+esc(s[uk]||'unannotated')+(isTBV(s)?' (to be verified)':'')+'</button>'; }).join(' ')+'</p>';
+    if(canExplain()&&live) h+='<section class="dr-sec dr-ex" id="drEx" aria-live="polite">'+explainHTML(S.openId)+'</section>';
   }
   if(ed){
     const regs=['Colloquial','Literary'].concat(optionsFor(F('register')).filter(v=>v!=='Colloquial'&&v!=='Literary'));
@@ -1233,7 +1317,9 @@ function renderDrawer(){
       '<label class="lf wide">Translation (Context)<textarea id="d-translation" data-f="translation" rows="3">'+esc(d.translation)+'</textarea></label>'+
       '</div><datalist id="dl-period">'+optionsFor(F('period')).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist><datalist id="dl-work">'+optionsFor(F('work')).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist></details>';
   }
-  h+='<section class="dr-sec"><h3>Annotation</h3><div class="af-grid">'+anno.map(f=>'<div class="af-l">'+esc(f.label)+'</div><div class="af-v'+(ed?' ed':'')+'">'+(ed?annoControl(f,d[f.key]):(d[f.key]?(f.key===stackKey()?'<span class="tag" style="--c:'+catColor(f,d[f.key])+'">'+esc(d[f.key])+'</span>':'<span class="'+(d[f.key]==='NA'?'dim':'')+'">'+esc(d[f.key])+'</span>'):'<span class="dim">Unannotated</span>'))+'</div>').join('')+'</div></section>';
+  const annoValue=f=>{ const v=d[f.key]; if(f.type==='multi') return v?esc(splitMulti(v).join(', ')):'<span class="dim">None</span>';
+    return v?(f.key===stackKey()?'<span class="tag" style="--c:'+catColor(f,v)+'">'+esc(v)+'</span>':'<span class="'+(v==='NA'?'dim':'')+'">'+esc(v)+'</span>'):'<span class="dim">Unannotated</span>'; };
+  h+='<section class="dr-sec"><h3>Annotation</h3><div class="af-grid">'+anno.map(f=>'<div class="af-l">'+esc(f.label)+'</div><div class="af-v'+(ed?' ed':'')+'" data-av="'+esc(f.key)+'">'+(ed?(f.type==='multi'?multiControl(f,d[f.key],d[f.of]):annoControl(f,d[f.key])):annoValue(f))+'</div>').join('')+'</div></section>';
   const noteHTML=notes.map(f=>ed?'<label class="lf">'+esc(f.label)+'<textarea data-f="'+esc(f.key)+'" rows="2">'+esc(d[f.key])+'</textarea></label>':(d[f.key]?'<div class="nf"><div class="af-l">'+esc(f.label)+'</div><p>'+esc(d[f.key])+'</p></div>':'')).join('');
   if(noteHTML.trim()) h+='<section class="dr-sec"><h3>Notes</h3><div class="notes">'+noteHTML+'</div></section>';
   const showMr=!S.isNew&&r.auto&&AUTH.read;
@@ -1267,13 +1353,81 @@ async function splitEntry(id){
   renderDrawer(); schedule();
 }
 /* The model's record for a machine-made entry lives in data/auto/<id>.json in the private repository. */
-async function loadAuto(id){
-  const box=$('#mrBody'); if(!box) return;
+async function autoRecord(id){
   if(!S.autoCache.has(id)){
     try{ const f=await gh(REPO+'/contents/data/auto/'+encodeURIComponent(id)+'.json?ref='+encodeURIComponent(CFG.branch)); S.autoCache.set(id,JSON.parse(b64ToText(f.content))); }
     catch(e){ S.autoCache.set(id,e&&e.status===404?{missing:true}:{error:true}); }
   }
-  if(S.openId!==id) return; const b=$('#mrBody'); if(b) b.innerHTML=autoHTML(S.autoCache.get(id));
+  return S.autoCache.get(id);
+}
+async function loadAuto(id){
+  const box=$('#mrBody'); if(!box) return;
+  const a=await autoRecord(id);
+  if(S.openId!==id) return; const b=$('#mrBody'); if(b) b.innerHTML=autoHTML(a);
+}
+
+/* ---------- Explain this! ----------
+   For signed-in collaborators: a model translates the context the sentence came from and adds what helps to read it
+   (people, plot, cultural background). It runs on the relay (relay/worker.js), which holds the model's key and checks
+   with GitHub that the signed-in account can edit the corpus. Nothing is saved; the answer stays on this page. */
+/* The relay answers Explain at <address>/explain; a configured explainRelay may give the address with or without it. */
+function explainURL(){ const b=String(CFG.explainRelay||CFG.authRelay||'').trim().replace(/\/+$/,''); return !b?'':/\/explain$/.test(b)?b:b+'/explain'; }
+function canExplain(){ return !!(AUTH.token&&AUTH.read&&AUTH.push&&explainURL()); }
+function explainHost(){ try{ return new URL(explainURL()).host; }catch(e){ return relayHost(); } }
+const EX_KINDS={people:'People',plot:'Plot',culture:'Culture',language:'Language'};
+function explainHTML(id){
+  const x=S.explain.get(id);
+  const intro='<h3>Explain this!</h3>';
+  if(!x) return intro+'<p class="dim">If the translation of this sentence alone does not settle a label, a model can translate its context and add background on the people, the plot and cultural nuances. Only for signed-in collaborators; nothing is saved.</p><button type="button" class="btn sm" data-d="explain">Explain this!</button>';
+  if(x.busy) return intro+'<p class="dim">Asking the model… this usually takes 10 to 30 seconds.</p>';
+  if(x.error) return intro+'<p class="warn-s" role="alert">'+esc(x.error)+'</p><button type="button" class="btn sm" data-d="explain">Try again</button>';
+  const d=x.data, mark=t=>esc(t).replace(/⟦([\s\S]*?)⟧/g,'<mark class="ex-s">$1</mark>');
+  let h=intro+'<div class="ex-b">';
+  h+='<div class="af-l">'+(x.context?'The context, translated':'The sentence, translated (no context was saved for this entry)')+'</div><p class="ex-ctx">'+mark(d.contextTranslation)+'</p>';
+  if(d.sentenceInContext) h+='<div class="af-l">This sentence in its context</div><p>'+esc(d.sentenceInContext)+'</p>';
+  if(d.notes&&d.notes.length) h+='<div class="af-l">Background</div><ul class="ex-n">'+d.notes.map(n=>'<li><b>'+esc(EX_KINDS[n.kind]||'Note')+':</b> '+esc(n.text)+'</li>').join('')+'</ul>';
+  if(d.unsettled) h+='<div class="af-l">Not settled by the context</div><p>'+esc(d.unsettled)+'</p>';
+  h+='<p class="dim ex-meta">By '+esc(x.model||'the model')+', '+esc(fmtTime(x.at))+'. Not checked and not saved; decide from the Chinese.</p><button type="button" class="btn sm" data-d="explain">Explain again</button></div>';
+  return h;
+}
+function renderExplain(id){ if(S.openId!==id) return; const box=$('#drEx'); if(box) box.innerHTML=explainHTML(id); }
+function explainError(code,detail){
+  switch(code){
+    case 'network': return 'The helper at '+explainHost()+' could not be reached. An ad or tracker blocker, a VPN or a network filter may be blocking it (it is also blocked in mainland China).';
+    case 'unauthorized': return 'Your sign-in has expired. Sign out and sign in again.';
+    case 'forbidden': return 'Explain is only for collaborators who can edit the corpus'+(detail?' ('+detail+')':'')+'.';
+    case 'not_configured': return 'Explain is not set up on the sign-in helper yet. Please tell @'+CFG.owner+' (README, “Explain this!”).';
+    /* An older relay/worker.js has no /explain route: it reads the request as a sign-in request and rejects it without
+       a description. The current one describes what it could not use (e.g. no sentence with the marked word). */
+    case 'bad_request': return detail?'The helper at '+explainHost()+' could not use this entry ('+detail+').'
+      :'The helper at '+explainHost()+' did not accept the request. It may still run an older relay/worker.js; please tell @'+CFG.owner+' to redeploy it (README, “Explain this!”).';
+    case 'github_unavailable': return 'GitHub did not answer the permission check. Try again in a few minutes.';
+    case 'github_unreachable': return 'The helper could not reach GitHub. Try again later.';
+    case 'auto_unavailable': return 'The saved context could not be loaded from GitHub. Try again.';
+    case 'rate_limited': return 'The model service is busy. Try again in a minute.';
+    default: return 'The model did not give an explanation'+(detail?' ('+detail+')':'')+'. Try again.';
+  }
+}
+async function explainEntry(id){
+  const r=S.rows.get(id); if(!r||!canExplain()) return;
+  const cur=S.explain.get(id); if(cur&&cur.busy) return;
+  S.explain.set(id,{busy:true}); renderExplain(id);
+  try{
+    let ctx=null;
+    /* A record that could not be loaded (not one that does not exist) stops here: asking without the context would
+       give a weaker answer labelled as if no context had been saved. It is not kept, so trying again fetches it again. */
+    if(r.auto){ const a=await autoRecord(id);
+      if(a&&a.error){ S.autoCache.delete(id); throw authErr('auto_unavailable'); }
+      if(a&&a.context&&a.context.text) ctx={text:String(a.context.text).slice(0,6000),at:a.context.at|0,len:a.context.len|0}; }
+    if(AUTH.exp&&AUTH.refresh&&Date.now()>AUTH.exp-120000) await refreshToken();
+    const body={entry:{work:r.work||'',section:r.section||'',period:r.period||'',date:r.date||'',dataset:dsOf(r),kind:kindOf(r),text:r.text||'',target:targetOf(r)||0,count:tCount(r.text,kindOf(r)),translation:r.translation||''},context:ctx};
+    let res; try{ res=await fetch(explainURL(),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+AUTH.token},body:JSON.stringify(body)}); }
+    catch(e){ throw authErr('network'); }
+    let d=null; try{ d=await res.json(); }catch(e){}
+    if(!res.ok||!d||!d.explanation||typeof d.explanation.contextTranslation!=='string') throw authErr((d&&d.error)||(res.status===429?'rate_limited':'model_error'),(d&&d.error_description)||'');
+    S.explain.set(id,{data:d.explanation,model:d.model||'',at:Date.now(),context:!!ctx});
+  }catch(e){ S.explain.set(id,{error:explainError(e.code,e.message&&e.message!==e.code?e.message:'')}); }
+  renderExplain(id);
 }
 function modelLabels(annotation){
   const a=splitLegacyForm(annotation);
@@ -1285,12 +1439,12 @@ function autoHTML(a){
   const an=a.annotate||{}, tr=a.translate||{}; let h='';
   if(a.context&&a.context.text){ const c=a.context; const s=c.text, i=c.at|0, j=i+(c.len|0); h+='<div class="mr-r"><div class="af-l">Context in the source</div><p class="mr-ctx">'+esc(s.slice(0,i))+'<span class="mr-sent">'+esc(s.slice(i,j))+'</span>'+esc(s.slice(j))+'</p>'+(a.source&&a.source.file?'<p class="dim mr-src">'+esc(a.source.file)+(a.source.section?' · '+esc(a.source.section):'')+(a.source.line?' · line '+esc(a.source.line):'')+'</p>':'')+'</div>'; }
   if(an.use||an.rationale){
-    h+='<div class="mr-r"><div class="af-l">Annotation'+(an.model?' · '+esc(an.model):'')+'</div><p><b>'+esc(modelLabels(an)||'—')+'</b>'+(an.confidence?' <span class="mr-conf c-'+esc(an.confidence)+'">'+esc(an.confidence)+' confidence</span>':'')+'</p>'+(an.rationale?'<p>'+esc(an.rationale)+'</p>':'');
+    h+='<div class="mr-r"><div class="af-l">Annotation'+(an.model?' · '+esc(an.model):'')+(an.servedModel?' <span class="dim">('+esc(an.servedModel)+')</span>':'')+'</div><p><b>'+esc(modelLabels(an)||'—')+'</b>'+(an.confidence?' <span class="mr-conf c-'+esc(an.confidence)+'">'+esc(an.confidence)+' confidence</span>':'')+'</p>'+(an.evidence?'<p class="mr-ev"><span class="dim">Evidence:</span> <span class="zh-s">“'+esc(an.evidence)+'”</span></p>':'')+(an.rationale?'<p>'+esc(an.rationale)+'</p>':'');
     if(Array.isArray(an.alternatives)&&an.alternatives.length) h+='<p class="dim">Also possible:</p><ul class="mr-alt">'+an.alternatives.map(x=>'<li><b>'+esc(modelLabels(x))+'</b>'+(x.why?' — '+esc(x.why):'')+'</li>').join('')+'</ul>';
     if(Array.isArray(an.exemplars)&&an.exemplars.length) h+='<p class="dim mr-ex">Compared with verified entries: '+an.exemplars.slice(0,12).map(x=>S.rows.has(x)?'<button type="button" class="linkbtn" data-open="'+esc(x)+'">'+esc(x)+'</button>':esc(x)).join(' ')+(an.exemplars.length>12?' …':'')+'</p>';
     h+='</div>';
   }
-  if(tr.notes||tr.model) h+='<div class="mr-r"><div class="af-l">Translation and glossing'+(tr.model?' · '+esc(tr.model):'')+'</div>'+(tr.notes?'<p>'+esc(tr.notes)+'</p>':'<p class="dim">No notes.</p>')+'</div>';
+  if(tr.notes||tr.model) h+='<div class="mr-r"><div class="af-l">Translation and glossing'+(tr.model?' · '+esc(tr.model):'')+(tr.servedModel?' <span class="dim">('+esc(tr.servedModel)+')</span>':'')+'</div>'+(tr.notes?'<p>'+esc(tr.notes)+'</p>':'<p class="dim">No notes.</p>')+'</div>';
   return h||'<span class="dim">The model record is empty.</span>';
 }
 /* ---------- interlinear gloss ----------
@@ -1328,7 +1482,8 @@ function glossBlock(g,target,lab){
   const key=[...used.entries()].map(([l,mn])=>'<b class="sc">'+esc(l)+'</b> '+esc(mn)).join(' · ');
   return '<p class="gl">'+html+'</p>'+(key?'<p class="abbr">'+key+'</p>':'');
 }
-function fmtTime(ts){ if(!ts) return ''; try{ return new Date(ts).toLocaleString('en-US',{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}); }catch(e){ return ''; } }
+/* Blank for a missing or unreadable time (a request file can hold anything), not “Invalid Date”. */
+function fmtTime(ts){ if(!ts) return ''; try{ const d=new Date(ts); return isNaN(d)?'':d.toLocaleString('en-US',{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}); }catch(e){ return ''; } }
 function renderFooter(){
   const ft=$('#drFoot'); if(!ft) return;
   const r=S.rows.get(S.openId)||{}; const ed=editable();
@@ -1361,9 +1516,10 @@ function onDraftChange(){
   const tp=$('#tPick'); if(tp){ const sig=dk+'|'+d.text+'|'+d.target; if(tp.dataset.sig!==sig){ tp.dataset.sig=sig; tp.innerHTML=targetPicker(d); tp.hidden=tCount(d.text,dk)<2; } }
   renderFooter();
 }
+function redrawMulti(f){ const box=$('#drawer [data-av="'+f.key+'"]'); if(box&&S.draft) box.innerHTML=multiControl(f,S.draft[f.key],S.draft[f.of]); }
 function cleanDraft(d){
   const o={};
-  for(const f of S.fields){ let v=d[f.key]==null?'':String(d[f.key]); v=f.type==='long'?v.replace(/\r\n?/g,'\n').trim():v.replace(/\s+/g,' ').trim(); if(f.type==='cat'&&v) v=normCat(f,v); o[f.key]=v; }
+  for(const f of S.fields){ let v=d[f.key]==null?'':String(d[f.key]); v=f.type==='long'?v.replace(/\r\n?/g,'\n').trim():v.replace(/\s+/g,' ').trim(); if(f.type==='cat'&&v) v=normCat(f,v); if(f.type==='multi') v=normMulti(f,v,o[f.of]||''); o[f.key]=v; }
   if(!o.register) o.register='Colloquial';
   if(!o.dataset) o.dataset='Main';
   o.period=normPeriod(o.period); o.date=normDate(o.date);
@@ -1381,6 +1537,9 @@ function saveAndContinue(){
 async function saveOpen(){
   if(S.saving) return false; const d=cleanDraft(S.draft);
   if(!d.text){ toast('Add the Main Text before saving'); const det=$('details.dr-edit'); if(det) det.open=true; return false; }
+  /* Checked on the normalized entry: a primary typed as NA is saved blank and would leave the secondary values alone. */
+  const norm=normalizeAnno(d), orphan=S.fields.find(f=>f.type==='multi'&&norm[f.key]&&!norm[f.of]);
+  if(orphan){ toast('Choose the primary '+((F(orphan.of)||{}).label||orphan.of)+' before the '+orphan.label.toLowerCase()); return false; }
   const now=Date.now(), id=S.openId, who=S.myId||null;
   setDrawerSaving(true);
   try{
@@ -1399,6 +1558,8 @@ async function saveOpen(){
       /* The panel holds target as text; the file stores a number, so the base it is compared with must be one too. */
       const origVal=k=>k==='target'?(S.orig.target?+S.orig.target:null):S.orig[k];
       for(const k of Object.keys(row)){ if(eqv(row[k],cur[k])) continue; patch[k]=row[k]; base[k]=(k in changed)?origVal(k):cur[k]; }
+      /* Fields that normalizing removed (an old Comment folded into Note) are removed from the file as well. */
+      for(const k of Object.keys(cur)) if(!(k in row)){ patch[k]=null; base[k]=cur[k]; }
       if(Object.keys(patch).some(k=>!META_KEYS.has(k))){
         verifyEdited(cur,patch,now);
         await enqueue({t:'patch',id,patch,base,msg:'Edit entry'});
@@ -1460,7 +1621,7 @@ function saveAuth(){ store.set('gh',AUTH.token?{token:AUTH.token,refresh:AUTH.re
 function setToken(d){ AUTH.token=d.access_token; AUTH.refresh=d.refresh_token||null; AUTH.exp=d.expires_in?Date.now()+d.expires_in*1000:0; AUTH.via='app'; saveAuth(); }
 class GhError extends Error{
   constructor(status,msg,extra){ super(msg||('HTTP '+status)); this.status=status; Object.assign(this,extra||{});
-    if(!this.code) this.code=status===401?'auth':(status===403||status===404)?'forbidden':(status===409||status===422)?'conflict':'unavailable'; }
+    if(!this.code) this.code=status===401?'auth':(status===403||status===404)?'forbidden':status===409?'conflict':status===422?'invalid':'unavailable'; }
 }
 function authErr(code,msg){ return Object.assign(new Error(msg||code),{code}); }
 async function relay(body){
@@ -1610,7 +1771,9 @@ async function doSync(){
   const c=await gh(REPO+'/git/commits/'+head);
   const t=await gh(REPO+'/git/trees/'+c.tree.sha+'?recursive=1');
   const want=new Map(); for(const e of t.tree) if(e.type==='blob'&&tracked(e.path)) want.set(e.path,e.sha);
-  const changed=[...want].filter(([p,s])=>S.blob.get(p)!==s), removed=[...S.blob.keys()].filter(p=>!want.has(p));
+  /* A tree too large for one answer comes back truncated: then a missing file is not evidence that it was deleted. */
+  if(t.truncated&&!S.truncWarned){ S.truncWarned=true; console.warn('GitHub returned a truncated file list; deletions are not synced until the page is reloaded.'); }
+  const changed=[...want].filter(([p,s])=>S.blob.get(p)!==s), removed=t.truncated?[]:[...S.blob.keys()].filter(p=>!want.has(p));
   if(changed.length>40&&!S.ready){ S.loadNote='Loading '+changed.length+' entries from GitHub…'; schedule(); }
   const texts=new Map();
   await runLimited(changed,8,async([p,s])=>{ const b=await gh(REPO+'/git/blobs/'+s); texts.set(p,b.encoding==='base64'?b64ToText(b.content):b.content); });
@@ -1667,7 +1830,7 @@ async function commitBatch(ops){
         next.set(op.id,mergePatch(c,op.patch)); good.push(op);
       }
       else if(op.t==='del'){ next.set(op.id,null); good.push(op); }
-      else if(op.t==='meta'){ metaNext[op.name]=op.data; good.push(op); }
+      else if(op.t==='meta'){ metaNext[op.name]=op.make?op.make(clone(op.name in metaNext?metaNext[op.name]:S.metaRemote[op.name])):op.data; good.push(op); }
       else if(op.t==='file'){ files.push(op); good.push(op); }
     }
     const tree=[], shaOf=new Map();
@@ -1681,11 +1844,11 @@ async function commitBatch(ops){
       const nt=await gh(REPO+'/git/trees',{method:'POST',body:{base_tree:S.treeSha,tree}});
       const nc=await gh(REPO+'/git/commits',{method:'POST',body:{message:commitMessage(good),tree:nt.sha,parents:[S.headSha]}});
       try{ await gh(REPO+'/git/refs/heads/'+encodeURIComponent(CFG.branch),{method:'PATCH',body:{sha:nc.sha,force:false}}); }
-      catch(e){ if((e.status===422||e.status===409)&&attempt<5){ await sleep(250+Math.random()*750*(attempt+1)); continue; } throw e; }
+      catch(e){ if((e.status===422||e.status===409)&&attempt<5){ await sleep(250+Math.random()*750*(attempt+1)); continue; } if(e.status===422) e.code='conflict'; throw e; }
       S.headSha=nc.sha; S.treeSha=nt.sha;
     }
     for(const [id,row] of next){ const p=ENTRY_DIR+id+'.json'; if(row===null){ S.remote.delete(id); S.blob.delete(p); } else { S.remote.set(id,row); if(shaOf.has(p)) S.blob.set(p,shaOf.get(p)); } }
-    for(const [name,data] of Object.entries(metaNext)){ const p=META_DIR+name+'.json'; S.metaRemote[name]=data; if(shaOf.has(p)) S.blob.set(p,shaOf.get(p)); }
+    for(const [name,data] of Object.entries(metaNext)){ const p=META_DIR+name+'.json'; applyMeta(name,data); if(shaOf.has(p)) S.blob.set(p,shaOf.get(p)); }
     for(const op of good) settle(op); for(const [op,e] of bad) settle(op,e);
     return;
   }
@@ -1712,14 +1875,22 @@ async function runPool(items,worker,conc,onProg){
   await Promise.all(items.map(async it=>{ try{ await worker(it); }catch(e){ errs.push(e); } done++; if(onProg) onProg(done,items.length); }));
   return errs;
 }
+/* Edits made in Fields & values replace the scheme as shown on this page. */
 async function saveSchema(){ await enqueue({t:'meta',name:'schema',data:{fields:clone(S.fields),updatedAt:Date.now()},msg:'Edit the field scheme'}); }
+/* New values that come with saved entries are added to the scheme as it is in the repository at commit time, so
+   two collaborators who add values at the same time keep both. */
 async function ensureOptions(rows){
-  let changed=false;
+  const added=new Map(); const add=(f,v)=>{ if(!v||(f.options||[]).includes(v)) return; f.options=(f.options||[]).concat([v]); if(!added.has(f.key)) added.set(f.key,[]); added.get(f.key).push(v); };
   for(const f of S.fields){
-    if(f.type!=='cat'||f.key==='work'||f.key==='period') continue;
-    for(const r of rows){ const v=r[f.key]; if(v&&!(f.options||[]).includes(v)){ f.options=(f.options||[]).concat([v]); changed=true; } }
+    if(f.key==='work'||f.key==='period') continue;
+    if(f.type==='cat') for(const r of rows) add(f,r[f.key]);
+    else if(f.type==='multi'){ const base=F(f.of); if(base) for(const r of rows) for(const v of splitMulti(r[f.key])) add(base,v); }
   }
-  if(changed){ bump(); try{ await saveSchema(); }catch(e){} }
+  if(!added.size) return;
+  bump(); const local=clone(S.fields);
+  try{ await enqueue({t:'meta',name:'schema',make:cur=>{ const fields=cur&&Array.isArray(cur.fields)&&cur.fields.length?clone(cur.fields):local;
+    for(const [k,vals] of added){ let f=fields.find(x=>x.key===k); if(!f){ const l=local.find(x=>x.key===k); if(!l) continue; f=clone(l); fields.push(f); } for(const v of vals) if(!(f.options||[]).includes(v)) f.options=(f.options||[]).concat([v]); }
+    return {fields,updatedAt:Date.now()}; },msg:'Edit the field scheme'}); }catch(e){}
 }
 /* Highlights are a working signal between collaborators, so only signed-in collaborators see them. */
 function hlVisible(){ return !!(AUTH.read); }
@@ -1818,12 +1989,22 @@ function renderBulk(){
 function fillBulkList(){ const f=F($('#bkField').value); S.bulkField=f.key; $('#bkList').innerHTML=optionsFor(f).map(v=>'<option value="'+esc(v)+'">').join(''); }
 async function bulkApply(){
   const f=F($('#bkField').value); const v=normCat(f,$('#bkVal').value);
+  if(v&&!multiSafe(f.key,v)) return;
   const ids=[...S.selected]; const now=Date.now();
-  const keys=[...new Set([f.key,'note'].concat(ANNO_KEYS))];
+  /* Multi fields are written too: normalizing drops a secondary value that has become the primary one. */
+  const multis=S.fields.filter(x=>x.type==='multi');
+  const keys=[...new Set([f.key,'note'].concat(ANNO_KEYS,multis.map(x=>x.key)))];
+  const nexts=new Map(ids.map(id=>{ const cur=S.rows.get(id)||{}; return [id,normalizeAnno(Object.assign({},cur,{[f.key]:v}))]; }));
+  /* As in the entry panel, secondary values need a primary value: a change that would leave entries with secondary
+     values but no primary one is refused as a whole, so the selection is not left half changed. */
+  const sec=multis.find(m=>m.of===f.key);
+  if(sec){ const n=ids.filter(id=>{ const x=nexts.get(id); return val(x,sec.key)&&!val(x,f.key); }).length;
+    if(n){ toast('Not changed: '+n+' of the selected '+(n===1?'entries has a ':'entries have a ')+sec.label.toLowerCase()+', which needs a primary '+f.label+'. Remove '+(n===1?'it':'them')+' first.'); return; } }
   toast('Updating '+ids.length+' entries…');
   const errs=await runPool(ids,id=>{
-    const cur=S.rows.get(id)||{}; const next=normalizeAnno(Object.assign({},cur,{[f.key]:v}));
+    const cur=S.rows.get(id)||{}; const next=nexts.get(id);
     const patch={}; for(const k of keys) if(k in next&&val(next,k)!==val(cur,k)) patch[k]=next[k];
+    if('comment' in cur&&!('comment' in next)&&Object.keys(patch).length) patch.comment=null;
     if(!Object.keys(patch).length) return;
     verifyEdited(cur,patch,now);
     patch.updatedAt=now; patch.updatedBy=S.myId||null; return patchRow(id,patch,'Set '+f.label+' to '+(v||'Unannotated'));
@@ -1846,6 +2027,7 @@ function toastErr(e,prefix){
     :c==='forbidden'?'your GitHub account does not have edit access to the corpus'
     :c==='auth'?'your sign-in has expired; sign in again'
     :c==='rate_limited'?'GitHub’s rate limit was reached; wait a few minutes'
+    :c==='invalid'?'GitHub did not accept the change ('+((e&&e.message)||'invalid')+')'
     :'GitHub could not be reached; try again shortly';
   if(c==='forbidden'&&S.writable){ S.writable=false; AUTH.push=false; renderAuth(); schedule(); }
   toast(prefix+': '+m);
@@ -1914,11 +2096,13 @@ async function loadPipelineInfo(force){
   }catch(e){ TX.runs=e&&e.status===404?[]:null; }
   if(IMP.mode==='text'&&!$('#mImport').hidden) renderImport();
 }
+/* pipeline.config.json is written by collaborators like a request file: its labels are escaped where shown, and an
+   entry that is not an object must not stop the upload form from rendering. */
 function modelChoices(){
-  const c=TX.config; if(!c||!c.models) return [];
-  const label=k=>{ const m=c.models[k]; return m?(m.label||k):k; };
-  const d=c.defaults||{}; const out=[{v:'',l:'Default'+(d.translate||d.annotate?' ('+(d.translate===d.annotate?label(d.translate):'translation: '+label(d.translate)+'; annotation: '+label(d.annotate))+')':'')}];
-  for(const [k,p] of Object.entries(c.presets||{})) out.push({v:k,l:(p.label||k)});
+  const c=TX.config; if(!c||typeof c!=='object'||!c.models||typeof c.models!=='object') return [];
+  const label=k=>{ if(!k) return 'the built-in default'; const m=c.models[k]; return m&&m.label||k; };
+  const d=c.defaults&&typeof c.defaults==='object'?c.defaults:{}; const out=[{v:'',l:'Default'+(d.translate||d.annotate?' ('+(d.translate===d.annotate?label(d.translate):'translation: '+label(d.translate)+'; annotation: '+label(d.annotate))+')':'')}];
+  for(const [k,p] of Object.entries(c.presets&&typeof c.presets==='object'?c.presets:{})) out.push({v:k,l:(p&&p.label||k)});
   for(const k of Object.keys(c.models)) out.push({v:k,l:label(k)+' (both steps)'});
   return out;
 }
@@ -1932,10 +2116,22 @@ function runsHTML(){
   if(TX.runs===undefined) return '<p class="muted">Loading recent runs…</p>';
   if(TX.runs===null) return '<p class="muted">Recent runs could not be loaded.</p>';
   if(!TX.runs.length) return '<p class="muted">No text has been submitted yet.</p>';
-  return '<ul class="runs">'+TX.runs.map(q=>{ const r=q.result||{}; const st=q.status||'queued';
-    const hyTxt=r.hai!=null&&q.haiYe?(q.checkOnly?', '+(r.hai||0)+' 还, '+(r.ye||0)+' 也':', '+(r.addedHai||0)+' 还 and '+(r.addedYe||0)+' 也 entries'+(r.duplicatesHy?' ('+r.duplicatesHy+' already there)':'')):'';
-    const what=st==='done'?(q.checkOnly?'checked: '+(r.sentences||0)+' sentences, '+(r.de||0)+' 得'+hyTxt:'added '+(r.added||0)+' 得 entries'+hyTxt+(r.duplicates?', '+r.duplicates+' already in the corpus':'')+(r.failed?', '+r.failed+' failed':'')+(r.han!=null?', '+r.han.toLocaleString('en-US')+' text characters':'')+(r.excludedHan?', '+r.excludedHan+' characters excluded':'')):st==='failed'?esc(q.error||'see the Actions log'):'waiting for the run';
-    const notes=q.additionalInstructions?'<details><summary>Upload instructions'+(r.sectionPlan?' and sections':'')+'</summary><p style="white-space:pre-wrap">'+esc(q.additionalInstructions)+'</p>'+(r.sectionPlan?'<ul>'+r.sectionPlan.map(s=>'<li>'+esc(s.originalSection||'(untitled)')+' → '+(s.include?esc(s.section||'(no Section)'):'skipped')+'</li>').join('')+'</ul>':'')+'</details>':'';
+  /* A long text is annotated over several time-limited runs; between them the request stays queued with progress.
+     The progress counts are cumulative over all parts so far, and a finished request's result includes all parts
+     (result.runs says how many runs it took when there were more than one).
+     Request files can be written by any collaborator and are shown to every signed-in one, so nothing from them
+     reaches the page as HTML: numbers go through pn, which gives a whole number, and text through esc. */
+  const pn=x=>{ const v=Math.floor(+x); return v>0?v.toLocaleString('en-US'):'0'; };
+  const progTxt=g=>'in progress: '+pn(g.added)+' 得 entries added so far'+(g.addedHai!=null||g.addedYe!=null?' (and '+pn(g.addedHai)+' 还 and '+pn(g.addedYe)+' 也 entries)':'')+(+g.failed>0?', '+pn(g.failed)+' to try again':'')+', about '+pn(g.sentencesLeft)+' sentences left; the next run continues automatically';
+  const doneTxt=(q,r)=>{
+    const hy=r.hai!=null&&q.haiYe?(q.checkOnly?', '+pn(r.hai)+' 还, '+pn(r.ye)+' 也':', '+pn(r.addedHai)+' 还 and '+pn(r.addedYe)+' 也 entries'+(+r.duplicatesHy>0?' ('+pn(r.duplicatesHy)+' already there)':'')):'';
+    return (q.checkOnly?'checked: '+pn(r.sentences)+' sentences, '+pn(r.de)+' 得'+hy
+      :'added '+pn(r.added)+' 得 entries'+hy+(+r.duplicates>0?', '+pn(r.duplicates)+' already in the corpus':'')+(+r.failed>0?', '+pn(r.failed)+' failed':'')+(r.han!=null?', '+pn(r.han)+' text characters':'')+(+r.excludedHan>0?', '+pn(r.excludedHan)+' characters excluded':''))
+      +(Math.floor(+r.runs)>1?' (in '+pn(r.runs)+' runs)':''); };
+  return '<ul class="runs">'+TX.runs.filter(q=>q&&typeof q==='object').map(q=>{ const r=q.result&&typeof q.result==='object'?q.result:{}; const st=String(q.status||'queued'); const g=q.progress&&typeof q.progress==='object'?q.progress:null;
+    const what=st==='done'?esc(doneTxt(q,r)):st==='failed'?esc(q.error||'see the Actions log'):st==='queued'&&g?'<span title="'+esc(fmtTime(g.at)?'Last run: '+fmtTime(g.at):'')+'">'+esc(progTxt(g))+'</span>':'waiting for the run';
+    const plan=Array.isArray(r.sectionPlan)?r.sectionPlan.filter(s=>s&&typeof s==='object'):null;
+    const notes=q.additionalInstructions?'<details><summary>Upload instructions'+(plan?' and sections':'')+'</summary><p style="white-space:pre-wrap">'+esc(q.additionalInstructions)+'</p>'+(plan?'<ul>'+plan.map(s=>'<li>'+esc(s.originalSection||'(untitled)')+' → '+(s.include?esc(s.section||'(no Section)'):'skipped')+'</li>').join('')+'</ul>':'')+'</details>':'';
     return '<li><span class="st '+esc(st)+'">'+esc(st)+'</span><b>'+esc(q.sourceName||q.source||q.id)+'</b><span class="dim">'+esc((q.meta&&q.meta.work)||'')+' · '+esc(fmtTime(q.createdAt))+(q.createdBy?' · @'+esc(q.createdBy):'')+'</span><span>'+what+'</span>'+notes+'</li>'; }).join('')+'</ul>';
 }
 function renderTextImport(){
@@ -1962,7 +2158,7 @@ function renderTextImport(){
     '<label class="lf">Period<input data-tx="period" list="dl-tper" value="'+esc(m.period)+'" placeholder="e.g. 16th Century CE"></label>'+
     '<label class="lf">Time<input data-tx="date" value="'+esc(m.date)+'" placeholder="e.g. 1592 CE"></label>'+
     '<label class="lf">Register<select data-tx="register">'+regs.map(v=>'<option'+(v===m.register?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
-    '<label class="lf">Dataset<select data-tx="dataset">'+[...new Set(['Main','hai/ye + DE'].concat(optionsFor(F('dataset'))))].map(v=>'<option'+(v===m.dataset?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
+    '<label class="lf">Dataset<select data-tx="dataset" title="The dataset of the 得 entries. 还 and 也 go to HAI and YE through “Also add 还 and 也” below.">'+[...new Set(['Main','hai/ye + DE'].concat(optionsFor(F('dataset'))))].filter(v=>!isHY(v)).map(v=>'<option'+(v===m.dataset?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
     '<label class="lf wide">Models'+(choices.length?'<select id="txModel">'+choices.map(c=>'<option value="'+esc(c.v)+'"'+(c.v===TX.model?' selected':'')+'>'+esc(c.l)+'</option>').join('')+'</select>':'<span class="dim">'+(TX.config===undefined?'Loading the pipeline settings…':'No pipeline.config.json in the repository yet; the run will use its built-in default. See the README, “Machine annotation”.')+'</span>')+'</label>'+
     '<label class="lf wide" for="txInstructions">Additional instructions <span class="dim">(optional; this upload only)</span><textarea id="txInstructions" rows="4" maxlength="6000" placeholder="E.g. Skip the Preface section. Use chapter numbers only for Section (2, 3, …). Keep personal names in pinyin.">'+esc(TX.additionalInstructions)+'</textarea><span class="dim">Notes for translation, glossing and annotation. Section exclusions and Section labels are applied before processing. These notes are cleared for the next upload.</span></label>'+
     '<label class="chk wide"><input type="checkbox" id="txHy"'+(hyOn()?' checked':'')+'> <b>Also add 还 and 也</b> <span class="dim">every sentence with 还 (還) or 也 also goes to the HAI and YE datasets, translated and glossed; Use of HAI/YE is left for annotators</span></label>'+
@@ -1987,7 +2183,8 @@ async function readText(file){
 function textPath(name,d){
   const p=n=>String(n).padStart(2,'0');
   const safe=String(name||'text.txt').replace(/[\\/:*?"<>|\u0000-\u001f\s]+/g,'_').replace(/^\.+/,'').slice(0,100)||'text.txt';
-  return 'sources/'+d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+'_'+(/\.txt$/i.test(safe)?safe:safe+'.txt');
+  /* Seconds as well as minutes, so that two uploads of the same file name in one minute do not share a path. */
+  return 'sources/'+d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+'_'+(/\.txt$/i.test(safe)?safe:safe+'.txt');
 }
 async function commitText(){
   const m=TX.meta; if(!TX.text||!m.work.trim()||!m.period.trim()) return;
@@ -1995,7 +2192,7 @@ async function commitText(){
   const d=new Date(), p=n=>String(n).padStart(2,'0');
   const id='t'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+'-'+Math.random().toString(36).slice(2,6);
   const source=textPath(TX.name,d);
-  const meta={work:m.work.trim(),section:m.section.trim(),period:normPeriod(m.period),register:m.register||'Colloquial',dataset:m.dataset||'Main',date:normDate(m.date)};
+  const meta={work:m.work.trim(),section:m.section.trim(),period:normPeriod(m.period),register:m.register||'Colloquial',dataset:isHY(m.dataset)?'Main':(m.dataset||'Main'),date:normDate(m.date)};
   const req={id,createdAt:d.getTime(),createdBy:S.myId||null,status:'queued',source,sourceName:TX.name,encoding:TX.enc,meta,model:TX.model||'',additionalInstructions:TX.additionalInstructions.trim(),checkOnly:!!TX.checkOnly,haiYe:hyOn(),preview:{sentences:TX.stats.sents,withDE:TX.stats.withDE,de:TX.stats.de,han:TX.stats.han,hai:TX.stats.hai,ye:TX.stats.ye,withHY:TX.stats.withHY}};
   const toB64=s=>bufToB64(new TextEncoder().encode(s));
   const msg=(TX.checkOnly?'Submit text for checking: ':'Submit text for machine annotation: ')+TX.name;
@@ -2047,7 +2244,7 @@ function newKeyFor(m){ return 'x_'+slug(m.label||('col_'+colLetter(m.c))); }
 function planImport(){
   const existing=new Map();
   for(const r of S.rows.values()){ if(IMP.dropSamples&&r.sample) continue; if(r.key) existing.set(r.key,r); }
-  const creates=[],updates=[]; let skips=0,unchanged=0; const newVals={}; const occ=new Map();
+  const creates=[],updates=[]; let skips=0,unchanged=0; const newVals={}, orphans={}, withSep={}; const occ=new Map();
   for(const sh of IMP.sheets){
     if(!sh.include||!sh.blocks.length) continue;
     const tm=new Map(sh.map.map(m=>[m.lk,m])); let seq=0;
@@ -2061,24 +2258,50 @@ function planImport(){
           const key=m.target==='__new'?newKeyFor(m):m.target; const f=F(key);
           let v=String(cells[col.c]==null?'':cells[col.c]).replace(/\r\n?/g,'\n').trim();
           if(f&&f.type==='cat') v=normCat(f,v);
+          if(f&&f.type==='multi') v=splitMulti(v).join('; ');
           if((key==='period'||key==='register')&&!v) continue;
           if(key==='note'&&row.note){ if(v&&!row.note.includes(v)) row.note+='; '+v; continue; }
           if(!v&&row[key]) continue;
           row[key]=v;
         }
+        const noteCol='note' in row;
         row=normalizeAnno(row);
-        for(const f of S.fields){ if(f.type!=='cat'||f.key==='work'||f.key==='period') continue; const v=row[f.key]; if(v&&!optionsFor(f).includes(v)) (newVals[f.key]=newVals[f.key]||new Set()).add(v); }
         row.text=text; row.seq=++seq; row.period=normPeriod(row.period); if(row.date) row.date=normDate(row.date);
         const base=(isHY(row.dataset)?row.dataset+':':'')+row.period+'|'+(row.work||'')+'|'+(row.section||'')+'|'+text.replace(/\s+/g,'');
         const n=(occ.get(base)||0)+1; occ.set(base,n); row.key=base+'#'+n;
-        const ex=existing.get(row.key);
+        const ex=existing.get(row.key), upd=!!ex&&IMP.dup!=='skip';
+        /* An update from a sheet without a Note column keeps the entry's note; notes made while reading the row
+           (“Anchoring: …”, and those below) are added to it rather than put in its place. */
+        if(upd&&!noteCol&&ex.note){ const add=row.note; row.note=ex.note; if(add) addNote(row,add); }
+        /* A value that does not fit its field is not imported as such: it goes into Note (“Label: value”), the field
+           is left blank, and the plan says how many rows this affects. */
+        const toNote=(k,label,v,list)=>{
+          addNote(row,label+': '+v); row[k]='';
+          if(!ex||upd) (list[k]=list[k]||[]).push(row.key); };
+        /* A value of a field that a multi field draws on cannot contain ";", which separates the multi field's values
+           (the entry panel and renaming refuse it as well): a Flavor cell “Deontic; Teleological” is such a value. */
+        for(const sec of S.fields){ if(sec.type!=='multi'||!/[;；]/.test(val(row,sec.of))) continue;
+          const parts=splitMulti(val(row,sec.of));
+          if(parts.length<=1){ row[sec.of]=parts.length?normCat(F(sec.of),parts[0]):''; continue; }   /* “Deontic;” is one value */
+          toNote(sec.of,(F(sec.of)||{}).label||sec.of,val(row,sec.of),withSep); }
+        /* Secondary values need a primary value, as in the entry panel. An update without the primary column keeps the
+           entry's own. An update without the secondary column checks the entry's own secondary values against the new
+           primary: one equal to it is dropped, and with the primary cleared they go into Note like the others. */
+        for(const sec of S.fields){ if(sec.type!=='multi') continue;
+          const has=sec.key in row, cur=has?row[sec.key]:upd&&(sec.of in row)?val(ex,sec.key):''; if(!cur) continue;
+          const prim=(sec.of in row)?val(row,sec.of):upd?val(ex,sec.of):'';
+          if(prim){ const nv=normMulti(sec,cur,prim); if(has||nv!==val(ex,sec.key)) row[sec.key]=nv; continue; }
+          toNote(sec.key,sec.label,cur,orphans); }
+        for(const f of S.fields){ if(f.key==='work'||f.key==='period') continue;
+          if(f.type==='cat'){ const v=row[f.key]; if(v&&!optionsFor(f).includes(v)) (newVals[f.key]=newVals[f.key]||new Set()).add(v); }
+          else if(f.type==='multi'&&F(f.of)) for(const v of splitMulti(row[f.key])) if(!optionsFor(F(f.of)).includes(v)) (newVals[f.of]=newVals[f.of]||new Set()).add(v); }
         if(!ex) creates.push(row);
         else if(IMP.dup==='skip') skips++;
         else { const patch={}; for(const [k,v] of Object.entries(row)){ if(k==='seq'||k==='key') continue; if(val(ex,k)!==v) patch[k]=v; } if(ex.deleted) patch.deleted=false; if(Object.keys(patch).length) updates.push({id:ex.id,patch}); else unchanged++; }
       }
     }
   }
-  IMP.plan={creates,updates,skips,unchanged,newVals};
+  IMP.plan={creates,updates,skips,unchanged,newVals,orphans,withSep};
 }
 function sampleCount(){ let n=0; for(const r of S.rows.values()) if(r.sample&&!r.deleted) n++; return n; }
 function renderImport(){
@@ -2116,6 +2339,10 @@ function renderImport(){
   h+='<div class="plan"><span>Add <b>'+p.creates.length+'</b></span><span>Update <b>'+p.updates.length+'</b></span><span>Skip <b>'+(p.skips+p.unchanged)+'</b></span></div>';
   const nv=Object.entries(p.newVals);
   if(nv.length) h+='<div class="newvals">These values are not in the current value lists and will be added on import. Check them for spelling variants (differences in case are merged automatically):<br>'+nv.map(([k,set])=>'<b>'+esc(F(k)?F(k).label:k)+'</b>: '+[...set].map(v=>'<code>'+esc(v)+'</code>').join(' ')).join('<br>')+'</div>';
+  for(const [k,keys] of Object.entries(p.orphans||{})){ const sf=F(k), base=sf&&F(sf.of), lab=sf?sf.label:k, n=keys.length;
+    h+='<p class="warn-s">'+n+' '+(n===1?'row has':'rows have')+' a '+esc(lab)+' but no '+esc(base?base.label:'primary value')+'. '+(n===1?'Its':'Their')+' '+esc(lab)+' is not imported as such; it goes into Note (“'+esc(lab)+': …”).</p>'; }
+  for(const [k,keys] of Object.entries(p.withSep||{})){ const f=F(k), sec=secondaryOf(k), lab=f?f.label:k, sl=sec?sec.label:'secondary', n=keys.length;
+    h+='<p class="warn-s">'+n+' '+(n===1?'row has':'rows have')+' “;” in '+esc(lab)+', where it separates '+esc(sl)+' values. '+(n===1?'Its':'Their')+' '+esc(lab)+' is not imported as such; it goes into Note (“'+esc(lab)+': …”). Further values belong under '+esc(sl)+'.</p>'; }
   h+='<p class="muted">An entry counts as already present when Period, Work Title, Section and Main Text all match. Repeated sentences from the same source are told apart by their order.</p>';
   bodyEl.innerHTML=h;
   const total=p.creates.length+p.updates.length;
@@ -2174,8 +2401,10 @@ async function exportXlsx(mode){
     const used=new Set();
     for(const [k,list] of groups){ let n=k.replace(/[\[\]:*?\/\\]/g,'-').slice(0,31); let j=2; while(used.has(n)){ n=n.slice(0,28)+' '+(j++); } used.add(n);
       /* Sheets of the HAI and YE datasets carry their own annotation field instead of the 得 fields. */
+      /* Main sheets carry the register in their name; other datasets' sheets get a Register column when it varies. */
       const gc=corpusOfDs(dsOf(list[0])), cl=cols.filter(f=>fieldIn(f,gc));
-      X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([cl.map(f=>f.label).concat(ex.map(x=>x.label))].concat(list.map(r=>cl.map(f=>r[f.key]==null?'':r[f.key]).concat(ex.map(x=>x.get(r)))))),n); }
+      if(dsOf(list[0])!=='Main'&&list.some(r=>regOf(r)!=='Colloquial')&&F('register')) cl.unshift(F('register'));
+      X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([cl.map(f=>f.label).concat(ex.map(x=>x.label))].concat(list.map(r=>cl.map(f=>f.key==='register'?regOf(r):(r[f.key]==null?'':r[f.key])).concat(ex.map(x=>x.get(r)))))),n); }
   }
   const buf=X.write(wb,{bookType:'xlsx',type:'array'});
   try{ await S.downloads.save({filename:'DE_DEI_'+(mode==='filtered'?'results':'all')+'_'+today+'.xlsx',data:new Blob([buf])}); }
@@ -2186,8 +2415,13 @@ async function exportXlsx(mode){
 function openSchema(){ $('#mSchema').hidden=false; $('#schNote').textContent=''; renderSchema(); }
 function renderSchema(){
   const ed=S.writable; const counts={};
-  for(const r of activeRows()) for(const f of S.fields) if(f.type==='cat'){ const v=f.key==='register'?regOf(r):f.key==='dataset'?dsOf(r):val(r,f.key); if(v){ counts[f.key]=counts[f.key]||new Map(); counts[f.key].set(v,(counts[f.key].get(v)||0)+1); } }
-  const typeL={cat:'Category',long:'Long text',short:'Short text'}, groupL={source:'Source',anno:'Annotation',notes:'Notes'};
+  const bump1=(k,v)=>{ counts[k]=counts[k]||new Map(); counts[k].set(v,(counts[k].get(v)||0)+1); };
+  for(const r of activeRows()) for(const f of S.fields){
+    if(f.type==='cat'){ const v=f.key==='register'?regOf(r):f.key==='dataset'?dsOf(r):val(r,f.key); if(v) bump1(f.key,v); }
+    /* A value used only as a secondary value is still in use. */
+    else if(f.type==='multi') for(const v of splitMulti(r[f.key])) bump1(f.of,v);
+  }
+  const typeL={cat:'Category',long:'Long text',short:'Short text',multi:'Several values'}, groupL={source:'Source',anno:'Annotation',notes:'Notes'};
   let h='<p class="muted">'+(ed?'Click a value to rename it; every entry using it is updated. Values not used by any entry can be removed. New annotation fields appear in the detail panel, the table and Browse.':'The current annotation scheme of the corpus.')+(ed?' A new category field belongs to the corpus selected under Dataset: '+(scopeCorpus()==='hy'?'HAI / YE':'得')+'.':'')+'</p>';
   h+=S.fields.map(f=>{
     const cm=counts[f.key]||new Map();
@@ -2195,26 +2429,34 @@ function renderSchema(){
     if(f.type==='cat'&&f.key!=='work'&&f.key!=='period'){
       o+='<div class="sf-opts">'+optionsFor(f).map(v=>{ const n=cm.get(v)||0; const inOpt=(f.options||[]).includes(v); const lock=SCOPE_KEYS.includes(f.key); return '<span class="sopt"><span class="sw" style="background:'+catColor(f,v)+'"></span>'+(ed&&!lock?'<button type="button" class="sl ed" data-ren="'+esc(f.key)+'" data-v="'+esc(v)+'" title="Rename">'+esc(v)+'</button>':'<span class="sl">'+esc(v)+'</span>')+'<span class="sc">'+n+'</span>'+(ed&&!lock&&!n&&inOpt?'<button type="button" class="x" data-delopt="'+esc(f.key)+'" data-v="'+esc(v)+'" aria-label="Remove value '+esc(v)+'">×</button>':'')+'</span>'; }).join('')+(ed&&!SCOPE_KEYS.includes(f.key)?'<button type="button" class="linkbtn" data-addopt="'+esc(f.key)+'">+ Add value</button>':'')+'</div>';
     } else if(f.type==='cat'){ o+='<p class="muted">'+optionsFor(f).length+' values, updated from the data</p>'; }
+    else if(f.type==='multi'){ const b=F(f.of); o+='<p class="muted">Takes the values of '+esc(b?b.label:f.of)+', other than the primary one. Statistics count them with '+esc(b?b.label:f.of)+' unless “incl. secondary” is switched off.</p>'; }
     return o+'</div>';
   }).join('');
   if(ed) h+='<div class="sf-new"><input id="nfLabel" placeholder="New annotation field, e.g. Scope of negation" aria-label="Field name"><select id="nfType" aria-label="Field type"><option value="cat">Category (fixed values)</option><option value="long">Free text</option></select><button type="button" class="btn primary" id="nfAdd">Add field</button></div>';
   $('#schBody').innerHTML=h;
 }
 async function renameOption(key,oldV,newV){
-  const f=F(key); newV=newV.replace(/\s+/g,' ').trim(); if(!newV||newV===oldV){ renderSchema(); return; }
+  const f=F(key); newV=newV.replace(/\s+/g,' ').trim(); if(!newV||newV===oldV||!multiSafe(key,newV)){ renderSchema(); return; }
   const opts=(f.options||[]).slice(); const i=opts.indexOf(oldV);
   if(opts.includes(newV)){ if(i>=0) opts.splice(i,1); } else if(i>=0) opts[i]=newV; else opts.push(newV);
   f.options=opts; bump(); renderSchema();
   try{ await saveSchema(); }catch(e){ toastErr(e,'Value list not saved'); }
-  const ids=[]; for(const r of S.rows.values()) if(val(r,key)===oldV) ids.push(r.id);
-  if(ids.length){ $('#schNote').textContent='Updating '+ids.length+' entries…'; const now=Date.now(); const errs=await runPool(ids,id=>patchRow(id,{[key]:newV,updatedAt:now,updatedBy:S.myId||null},'Rename '+f.label+' value “'+oldV+'” to “'+newV+'”'),4); $('#schNote').textContent=errs.length?errs.length+' entries were not updated':'Renamed “'+oldV+'” to “'+newV+'” on '+ids.length+' entries'; }
+  /* Entries that use the value as a secondary value are renamed too. A merge can also turn the new primary value
+     into one that is already secondary, so the secondary list is recomputed whenever the primary changes. */
+  const sec=secondaryOf(key); const jobs=[];
+  for(const r of S.rows.values()){ const patch={};
+    if(val(r,key)===oldV) patch[key]=newV;
+    if(sec){ const list=splitMulti(r[sec.key]);
+      if(key in patch||list.includes(oldV)){ const nv=normMulti(sec,list.map(x=>x===oldV?newV:x).join('; '),key in patch?newV:val(r,key)); if(nv!==val(r,sec.key)) patch[sec.key]=nv; } }
+    if(Object.keys(patch).length) jobs.push([r.id,patch]); }
+  if(jobs.length){ $('#schNote').textContent='Updating '+jobs.length+' entries…'; const now=Date.now(); const errs=await runPool(jobs,([id,patch])=>patchRow(id,Object.assign(patch,{updatedAt:now,updatedBy:S.myId||null}),'Rename '+f.label+' value “'+oldV+'” to “'+newV+'”'),4); $('#schNote').textContent=errs.length?errs.length+' entries were not updated':'Renamed “'+oldV+'” to “'+newV+'” on '+jobs.length+' entries'; }
   renderSchema(); schedule();
 }
 
 /* ---------- stats ---------- */
 /* A work's period is the most frequent period of its Main entries; a work with none (e.g. only HAI or YE entries) takes that of its other entries. */
 function workPeriods(){ const main=new Map(), other=new Map(); for(const r of activeRows()){ if(!r.work) continue; const m=dsOf(r)==='Main'?main:other; if(!m.has(r.work)) m.set(r.work,new Map()); const c=m.get(r.work); const p=val(r,'period'); c.set(p,(c.get(p)||0)+1); } const out=new Map(Object.entries(S.metaRemote.sources&&S.metaRemote.sources.periods||{})); for(const [w,c] of [...other].filter(([w])=>!main.has(w)).concat([...main])){ let best='',bn=-1; for(const [p,n] of c) if(p&&n>bn){ best=p; bn=n; } if(best) out.set(w,best); } return out; }
-function orderVals(f,list){ const has=new Map(); for(const r of list){ const v=val(r,f.key); has.set(v,(has.get(v)||0)+1); } const vals=optionsFor(f).filter(v=>has.has(v)); if(has.has('')) vals.push(''); return vals; }
+function orderVals(f,list){ const has=new Map(); for(const r of list) for(const v of catVals(r,f.key)) has.set(v,(has.get(v)||0)+1); const vals=optionsFor(f).filter(v=>has.has(v)); if(has.has('')) vals.push(''); for(const v of has.keys()) if(!vals.includes(v)) vals.push(v); return vals; }
 function renderStats(){
   const sv=$('#statsView');
   if(S.offline||!S.ready){ sv.innerHTML=emptyHTML(S.offline?'offline':'loading'); return; }
@@ -2230,10 +2472,16 @@ function renderStats(){
   if(!S.inclNA) list=list.filter(r=>!(rf.key!=='period'&&isNA(val(r,rf.key)))&&!(cf.key!=='period'&&isNA(val(r,cf.key))));
   const per10kOK=rf.key==='period'||rf.key==='work'; if(!per10kOK&&S.pivot.mode==='per10k') S.pivot.mode='count';
   const rv=orderVals(rf,list), cv=orderVals(cf,list);
-  const M=new Map(); for(const r of list){ const k=val(r,rf.key)+'\u0000'+val(r,cf.key); M.set(k,(M.get(k)||0)+1); }
+  /* With secondary values counted, an entry falls into every row and column of its values; row and column totals
+     still count entries, so cells can add up to more than their total. */
+  const M=new Map(), rowN=new Map(), colN=new Map();
+  for(const r of list){ const rs=catVals(r,rf.key), cs=catVals(r,cf.key);
+    for(const a of rs){ rowN.set(a,(rowN.get(a)||0)+1); for(const b of cs){ const k=a+'\u0000'+b; M.set(k,(M.get(k)||0)+1); } }
+    for(const b of cs) colN.set(b,(colN.get(b)||0)+1); }
+  const multiStat=multiCounted(rf.key)||multiCounted(cf.key);
   const wp=workPeriods();
   const chars=v=>{ if(rf.key==='work') return +SRC[v]||0; let s=0; for(const [w,p] of wp) if(p===v) s+=(+SRC[w]||0); return s; };
-  const rowTot=v=>{ let t=0; for(const c of cv) t+=M.get(v+'\u0000'+c)||0; return t; };
+  const rowTot=v=>rowN.get(v)||0;
   const fmt=(n,v)=>{ if(S.pivot.mode==='row'){ const t=rowTot(v); return t?(n/t*100).toFixed(2)+'%':'—'; } if(S.pivot.mode==='per10k'){ const ch=chars(v); return ch?(n/ch*1e4).toFixed(2):'—'; } return String(n); };
   const vv=(n,v)=>{ if(S.pivot.mode==='row'){ const t=rowTot(v); return t?n/t:0; } if(S.pivot.mode==='per10k'){ const ch=chars(v); return ch?n/ch:0; } return n; };
   /* Unannotated rows and columns are shown in grey italics and take no part in the shading. */
@@ -2247,12 +2495,13 @@ function renderStats(){
     tsv.push([optLabel(rf,a)].concat(cells.map(c=>c.s)).concat([ts]));
     tb+='<tr><th class="rh'+(naV(a)?' na':'')+'" title="'+esc(a)+'">'+esc(optLabel(rf,a))+'</th>'+cells.map(c=>'<td class="'+(c.n?'':'z')+(c.na?' na':'')+'" style="--a:'+c.a+'%">'+esc(c.s)+'</td>').join('')+'<td class="tot'+(naV(a)?' na':'')+'">'+esc(ts)+'</td></tr>';
   }
-  const colT=cv.map(b=>{ let t=0; for(const a of rv) t+=M.get(a+'\u0000'+b)||0; return t; });
+  const colT=cv.map(b=>colN.get(b)||0);
   tb+='<tr class="tot"><th class="rh">Total</th>'+colT.map((t,i)=>'<td'+(naV(cv[i])?' class="na"':'')+'>'+t+'</td>').join('')+'<td>'+list.length+'</td></tr>';
   tsv.push(['Total'].concat(colT.map(String)).concat([String(list.length)]));
   S.copyText=tsv.map(r=>r.join('\t')).join('\n');
   const opt=sel=>cats.map(f=>'<option value="'+esc(f.key)+'"'+(f.key===sel?' selected':'')+'>'+esc(f.label)+'</option>').join('');
-  let h='<div><h2 class="st-h">Cross-tabulation</h2><p class="muted">Based on the '+list.length+' entries in the current results; recalculates whenever Browse or the search changes. Replaces the Summary sheet.'+(nTbv?' <span class="tbv-note">'+nTbv+' '+(nTbv===1?'entry':'entries')+' to be verified '+(nTbv===1?'is':'are')+' left out of all statistics.</span>':'')+'</p></div>';
+  const secF=secondaryOf(rf.key)||secondaryOf(cf.key);
+  let h='<div><h2 class="st-h">Cross-tabulation</h2><p class="muted">Based on the '+list.length+' entries in the current results; recalculates whenever Browse or the search changes. Replaces the Summary sheet.'+(nTbv?' <span class="tbv-note">'+nTbv+' '+(nTbv===1?'entry':'entries')+' to be verified '+(nTbv===1?'is':'are')+' left out of all statistics.</span>':'')+(secF?' '+esc(F(secF.of).label)+': '+secToggle(secF,false)+(multiStat?'. An entry with a '+esc(secF.label.toLowerCase())+' counts under each of its values, so a row or column can add up to more than its total; totals and Row % count entries.':'.'):'')+'</p></div>';
   h+='<div class="st-ctl"><label>Rows <select id="pvRow">'+opt(rf.key)+'</select></label><label>Columns <select id="pvCol">'+opt(cf.key)+'</select></label><span class="seg2" role="group" aria-label="Values"><button type="button" data-pm="count" aria-pressed="'+(S.pivot.mode==='count')+'">Count</button><button type="button" data-pm="row" aria-pressed="'+(S.pivot.mode==='row')+'">Row %</button><button type="button" data-pm="per10k" aria-pressed="'+(S.pivot.mode==='per10k')+'"'+(per10kOK?'':' disabled title="Available when rows are Period or Work Title"')+'>Per 10k chars</button></span><label class="chk" for="inclNA2"><input type="checkbox" id="inclNA2"'+(S.inclNA?' checked':'')+'> Include unannotated</label><button type="button" class="btn sm" id="pvCopy">Copy as TSV</button></div>';
   h+='<div id="copyFallback"></div><div class="tblwrap"><table class="pv"><thead><tr><th class="rh">'+esc(rf.label)+' \\ '+esc(cf.label)+'</th>'+cv.map(v=>'<th'+(naV(v)?' class="na"':'')+'>'+esc(optLabel(cf,v))+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+tb+'</tbody></table></div>';
   const sizeDs=hy?S.dataset:'Main';
@@ -2270,7 +2519,8 @@ function renderStats(){
 async function saveSource(w,v){
   const n=Math.max(0,Math.round(+v||0)); if(n) S.sources[w]=n; else delete S.sources[w];
   bump(); schedule();
-  try{ await enqueue({t:'meta',name:'sources',data:Object.assign({},S.metaRemote.sources||{},{chars:Object.assign({},S.sources),updatedAt:Date.now()}),msg:'Update the character count of '+w}); }catch(e){ toastErr(e,'Character count not saved'); }
+  /* Only this work's total changes, applied to the file as it is at commit time (the pipeline also writes it). */
+  try{ await enqueue({t:'meta',name:'sources',make:cur=>{ const o=Object.assign({},cur||{}); o.chars=Object.assign({},o.chars||{}); if(n) o.chars[w]=n; else delete o.chars[w]; o.updatedAt=Date.now(); return o; },msg:'Update the character count of '+w}); }catch(e){ toastErr(e,'Character count not saved'); }
 }
 function setInclNA(on){ S.inclNA=on; store.set('inclNA',on); schedule(); }
 
@@ -2290,7 +2540,9 @@ function bind(){
     else if(b.dataset.am==='sync') syncRepo().then(n=>toast(n?'Loaded '+n+' updated '+(n===1?'file':'files')+' from GitHub':'Already up to date'),err=>toastErr(err,'Update failed')); });
   $('#mAuth').addEventListener('click',e=>{ const t=e.target.closest('button'); if(!t) return;
     if(t.id==='ghGo') startOAuth();
-    else if(t.id==='patGo'){ const v=$('#patIn').value.trim(); if(!v){ $('#patIn').focus(); return; } AUTH.token=v; AUTH.refresh=null; AUTH.exp=0; AUTH.via='token'; saveAuth(); $('#mAuth').hidden=true; afterSignIn(); }
+    else if(t.id==='patGo'){ const v=$('#patIn').value.trim(); if(!v){ $('#patIn').focus(); return; } AUTH.token=v; AUTH.refresh=null; AUTH.exp=0; AUTH.via='token'; saveAuth(); $('#mAuth').hidden=true;
+      /* The analytics script of the signed-out page must not share the page with the token: start afresh. */
+      if(beaconOn){ location.reload(); return; } afterSignIn(); }
     else if(t.id==='authRecheck'){ $('#mAuth').hidden=true; afterSignIn(true); }
     else if(t.id==='authOut'){ $('#mAuth').hidden=true; guard(()=>signOut()); } });
   $('#mAuth').addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.id==='patIn'){ e.preventDefault(); $('#patGo').click(); } });
@@ -2318,7 +2570,10 @@ function bind(){
   $('#regSeg').addEventListener('click',e=>{ const b=e.target.closest('[data-reg]'); if(!b) return; S.register=b.dataset.reg; S.selected.clear(); S.renderLimit=150; schedule(); });
   $('#dsSeg').addEventListener('click',e=>{ const b=e.target.closest('[data-ds]'); if(!b) return; S.dataset=b.dataset.ds; S.selected.clear(); S.renderLimit=150; schedule(); });
   $('#resetFacets').addEventListener('click',()=>{ S.facets={}; S.register='Colloquial'; S.dataset='Main'; S.renderLimit=150; schedule(); });
+  /* “incl. secondary” / “primary only”, in Browse and Statistics: one setting for the page. */
+  document.addEventListener('click',e=>{ const b=e.target.closest('[data-sec]'); if(!b) return; S.countSecondary=!S.countSecondary; store.set('countSecondary',S.countSecondary); schedule(); });
   $('#facets').addEventListener('click',e=>{
+    if(e.target.closest('[data-sec]')) return;
     if(e.target.closest('#moreT')){ S.moreOpen=!S.moreOpen; store.set('more',S.moreOpen); schedule(); return; }
     const b=e.target.closest('.fo'); if(!b) return; const k=b.closest('.frow').dataset.k;
     if(b.dataset.all){ delete S.facets[k]; S.renderLimit=150; schedule(); return; }
@@ -2331,7 +2586,10 @@ function bind(){
   $('#inclNA').addEventListener('change',e=>setInclNA(e.target.checked));
   $('#stripToggle').addEventListener('click',()=>{ S.stripOpen=!S.stripOpen; store.set('strip',S.stripOpen); schedule(); });
   $('#stripBody').addEventListener('click',e=>{ const b=e.target.closest('.pcol'); if(b) togglePeriod(b.dataset.p); });
-  $('#updReload').addEventListener('click',()=>location.reload());
+  /* Reload only after the open entry is saved and queued writes have reached GitHub. */
+  $('#updReload').addEventListener('click',()=>guard(async()=>{ for(let i=0;i<150&&(Q.list.length||Q.running);i++) await sleep(200); location.reload(); }));
+  /* Closing or reloading the tab with unsaved edits or writes still on their way asks first. */
+  addEventListener('beforeunload',e=>{ if(S.dirty||Q.list.length||Q.running||TX.busy||IMP.busy){ e.preventDefault(); e.returnValue=''; } });
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') pollBuild(); });
   document.addEventListener('click',e=>{ const b=e.target.closest('[data-act]'); if(!b) return; if(b.dataset.act==='import') openImport(); else if(b.dataset.act==='new') newRow(); });
 
@@ -2366,19 +2624,26 @@ function bind(){
     const tb=e.target.closest('.tseg .opt');
     if(tb&&S.draft){ S.draft.target=S.draft.target===tb.dataset.t?'':tb.dataset.t; onDraftChange(); return; }
     const op=e.target.closest('[data-open]'); if(op){ openRow(op.dataset.open); return; }
+    const mo=e.target.closest('.mseg .opt[data-mv]');
+    if(mo&&S.draft){ const k=mo.closest('.mseg').dataset.k, f=F(k), v=mo.dataset.mv; const cur=splitMulti(S.draft[k]);
+      S.draft[k]=normMulti(f,(cur.includes(v)?cur.filter(x=>x!==v):cur.concat([v])).join('; '),S.draft[f.of]||'');
+      redrawMulti(f); onDraftChange(); return; }
     const opt=e.target.closest('.seg .opt');
     if(opt&&S.draft){ const k=opt.closest('.seg').dataset.k;
       if(opt.dataset.add){ const inp=document.createElement('input'); inp.className='optin'; inp.placeholder='New value, Enter to add'; inp.setAttribute('aria-label','New value'); opt.replaceWith(inp); inp.focus();
-        let done=false; const commit=()=>{ if(done) return; done=true; const v=inp.value.replace(/\s+/g,' ').trim(); if(v){ S.draft[k]=normCat(F(k),v); onDraftChange(); } const seg=inp.closest('.seg'); if(seg) seg.outerHTML=annoControl(F(k),S.draft[k]); };
+        let done=false; const commit=()=>{ if(done) return; done=true; const v=inp.value.replace(/\s+/g,' ').trim(); if(v&&multiSafe(k,v)){ S.draft[k]=normCat(F(k),v); const sec=secondaryOf(k); if(sec){ S.draft[sec.key]=normMulti(sec,S.draft[sec.key],S.draft[k]); redrawMulti(sec); } onDraftChange(); } const seg=inp.closest('.seg'); if(seg) seg.outerHTML=annoControl(F(k),S.draft[k]); };
         inp.addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); commit(); } else if(ev.key==='Escape'){ ev.stopPropagation(); inp.value=''; commit(); } });
         inp.addEventListener('blur',commit); return; }
       const v=opt.dataset.v; S.draft[k]=S.draft[k]===v?'':v;
       opt.closest('.seg').querySelectorAll('.opt[data-v]').forEach(b=>{ const on=b.dataset.v===S.draft[k]; b.classList.toggle('on',on); b.setAttribute('aria-pressed',String(on)); });
+      /* A new primary value cannot also be secondary; its secondary buttons are redrawn without it. */
+      const sec=secondaryOf(k); if(sec){ S.draft[sec.key]=normMulti(sec,S.draft[sec.key],S.draft[k]); redrawMulti(sec); }
       onDraftChange(); return; }
     const b=e.target.closest('[data-d]'); if(!b) return; const a=b.dataset.d;
     if(a==='prev') navDrawer(-1); else if(a==='next') navDrawer(1); else if(a==='close') closeDrawer();
     else if(a==='hl'){ const r=S.rows.get(S.openId); if(r){ setHighlight([S.openId],!r.highlight); renderDrawer(); } }
     else if(a==='verify') verifyOpen();
+    else if(a==='explain') explainEntry(S.openId);
     else if(a==='split') splitEntry(S.openId);
     else if(a==='save') saveOpen();
     else if(a==='save-next') saveAndContinue();
@@ -2424,7 +2689,8 @@ function bind(){
     TX.meta[t.dataset.tx]=t.value; if(t.dataset.tx==='period') updHy();
     if(t.dataset.tx==='work'&&optionsFor(F('work')).includes(t.value.trim())){ const wm=workMeta(t.value.trim()); for(const k of ['period','register','date']) if(wm[k]&&!TX.meta[k+'Touched']) TX.meta[k]=wm[k]; renderImport(); const w=$('#impBody [data-tx="work"]'); if(w){ w.focus(); w.setSelectionRange(w.value.length,w.value.length); } return; }
     if(t.dataset.tx!=='work') TX.meta[t.dataset.tx+'Touched']=true;
-    const ready=TX.text&&TX.stats&&TX.stats.de&&TX.meta.work.trim()&&TX.meta.period.trim(); const b=$('#impFoot [data-x="txcommit"]'); if(b) b.disabled=!ready; });
+    /* The same condition as renderTextImport: a text without 得 can still be submitted for its characters (and 还 / 也). */
+    const ready=TX.text&&TX.stats&&TX.stats.paras&&TX.meta.work.trim()&&TX.meta.period.trim(); const b=$('#impFoot [data-x="txcommit"]'); if(b) b.disabled=!ready; });
   ib.addEventListener('change',e=>{ const t=e.target;
     if(t.id==='txtFile'&&t.files&&t.files[0]){ readText(t.files[0]); return; }
     if(t.dataset.tx!==undefined&&t.tagName==='SELECT'){ TX.meta[t.dataset.tx]=t.value; TX.meta[t.dataset.tx+'Touched']=true; return; }
@@ -2458,7 +2724,7 @@ function bind(){
     if(del){ const f=F(del.dataset.delopt); f.options=(f.options||[]).filter(v=>v!==del.dataset.v); bump(); renderSchema(); schedule(); try{ await saveSchema(); }catch(err){ toastErr(err,'Not saved'); } return; }
     const add=e.target.closest('[data-addopt]');
     if(add){ const key=add.dataset.addopt; const inp=document.createElement('input'); inp.className='optin'; inp.placeholder='New value, Enter to add'; inp.setAttribute('aria-label','New value'); add.replaceWith(inp); inp.focus();
-      let done=false; const fin=async()=>{ if(done) return; done=true; const v=inp.value.replace(/\s+/g,' ').trim(); const f=F(key); if(v&&!optionsFor(f).includes(v)){ f.options=(f.options||[]).concat([v]); bump(); schedule(); try{ await saveSchema(); }catch(err){ toastErr(err,'Not saved'); } } renderSchema(); };
+      let done=false; const fin=async()=>{ if(done) return; done=true; const v=inp.value.replace(/\s+/g,' ').trim(); const f=F(key); if(v&&!optionsFor(f).includes(v)&&multiSafe(key,v)){ f.options=(f.options||[]).concat([v]); bump(); schedule(); try{ await saveSchema(); }catch(err){ toastErr(err,'Not saved'); } } renderSchema(); };
       inp.addEventListener('keydown',ev=>{ if(ev.key==='Enter'){ ev.preventDefault(); fin(); } else if(ev.key==='Escape'){ ev.stopPropagation(); inp.value=''; fin(); } }); inp.addEventListener('blur',fin); return; }
     if(e.target.id==='nfAdd'){ const label=$('#nfLabel').value.trim(); if(!label){ $('#nfLabel').focus(); return; } let key='x_'+slug(label); let j=2; while(F(key)) key='x_'+slug(label)+'_'+(j++); const type=$('#nfType').value;
       S.fields.push(type==='cat'?{key,label,type:'cat',group:'anno',corpus:scopeCorpus(),options:[],show:true}:{key,label,type:'long',group:'notes',show:true}); bump(); renderSchema(); schedule(); if(S.openId&&!S.dirty) renderDrawer();
@@ -2505,6 +2771,16 @@ function bindLayout(){
   addEventListener('resize',upd); upd();
 }
 
+/* ---------- analytics ----------
+   Cloudflare Web Analytics counts visits by people who are not signed in. It is not loaded while someone is signed in
+   or signing in, so that no third-party script runs in a page that holds a GitHub token. */
+const CF_BEACON={src:'https://static.cloudflareinsights.com/beacon.min.js',token:'c452ebd4bb47403d8e4e0c3c75409bb0'};
+let beaconOn=false;
+function loadBeacon(){
+  if(beaconOn||AUTH.token||/[?&](code|state|error)=/.test(location.search)) return;
+  try{ const s=document.createElement('script'); s.type='module'; s.src=CF_BEACON.src; s.setAttribute('data-cf-beacon',JSON.stringify({token:CF_BEACON.token})); document.head.appendChild(s); beaconOn=true; }catch(e){}
+}
+
 /* ---------- boot ---------- */
 function mergeSchema(fields){
   const out=fields.filter(f=>f&&f.key&&f.label&&f.type&&f.key!=='comment');
@@ -2515,7 +2791,7 @@ function mergeSchema(fields){
     if(LEGACY_DROP[f.key]&&Array.isArray(f.options)){ const drop=LEGACY_DROP[f.key]; f.options=d.options.concat(f.options.filter(v=>!knownLabel(v,drop)&&!d.options.includes(v))); }
   }
   for(const d of DEFAULT_FIELDS){ if(out.some(f=>f.key===d.key)) continue;
-    const after={formParticle:'form',linkerComplement:'formParticle',useHaiYe:'argument'}[d.key];
+    const after={formParticle:'form',linkerComplement:'formParticle',flavorSecondary:'flavor',useHaiYe:'argument'}[d.key];
     if(after) out.splice(out.findIndex(f=>f.key===after)+1,0,clone(d)); else out.push(clone(d));
   }
   return out;
@@ -2523,7 +2799,7 @@ function mergeSchema(fields){
 async function boot(){
   bind(); bindLayout(); render();
   S.downloads={save:saveBlob};
-  loadAuth(); renderAuth();
+  loadAuth(); renderAuth(); loadBeacon();
   const oauth=finishOAuth();
   let bundled=false;
   try{ await loadBundle(); bundled=true; S.ready=true; render(); }catch(e){ console.warn('Bundle not loaded',e); }
