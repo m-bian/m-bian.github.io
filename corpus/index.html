@@ -6,8 +6,8 @@
 <title>DE/DEI Corpus · Mingyang Bian</title>
 <meta name="description" content="The DE/DEI Corpus: an annotated diachronic corpus of Chinese 得 (DE/DEI), from Classical to Modern Chinese.">
 <meta name="author" content="Mingyang Bian">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6lm3+2VsL+xnqRd/ByfkU0n3qqVcb63EwJQiYc6bf8g=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://cloudflareinsights.com https://dedei-auth.bianmingyang1999.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="dedei-build" content="ffc1092dc0ee">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Jqw20BmVvWr8fGKopyoxSGj5uqOAEcI2v+fGYuG19s0=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://zh.wikisource.org https://cloudflareinsights.com https://dedei-auth.bianmingyang1999.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="dedei-build" content="32eaf1251e6f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='1.5' fill='%23C8472F'/%3E%3C/svg%3E">
 <script src="config.js"></script>
 <style>
@@ -153,6 +153,16 @@ details.dr-mr[open] summary h3::before{content:"▾"}
 .ex-n{margin:0 0 4px;padding-left:18px}
 .ex-n li{margin:2px 0}
 .ex-meta{font-size:11.5px}
+.ex-src{font-size:12px;line-height:1.5}
+.ex-b a{color:var(--vf);text-underline-offset:2px}
+details.ex-orig summary{cursor:pointer;font-size:12.5px;color:var(--ink-2)}
+.ex-zh{margin:6px 0 4px;font:14px/1.75 var(--f-zh);color:var(--ink-2)}
+/* Gloss marks, interlinear: the Chinese above its gloss. An .ig box is as wide as its longer line, so a gloss wraps
+   (white-space:normal) only when it is wider than the drawer itself; boxes wrap as whole words at phone width. */
+.ig{display:inline-flex;flex-direction:column;vertical-align:top;line-height:1.25;margin:0 2px;max-width:100%}
+.ig-zh{font-family:var(--f-zh);font-size:14px;color:var(--ink)}
+.ig-gl{font-size:11.5px;color:var(--ink-2);white-space:normal;overflow-wrap:anywhere}
+.ig-m{color:var(--ink-2)}
 .mr-conf{display:inline-block;margin-left:6px;padding:0 6px;border-radius:3px;font:500 10.5px/16px var(--f-ui);background:var(--surface-2);color:var(--ink-2)}
 .mr-conf.c-low{background:var(--zhu-soft);color:var(--zhu)}
 .choose{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -673,7 +683,7 @@ const S={
   facets:{},register:'Colloquial',dataset:'Main',q:'',regex:false,gq:null,sort:null,trash:false,
   moreOpen:store.get('more',false),hlOnly:false,tbvOnly:false,autoCache:new Map(),mrOpen:false,scale:store.get('scale','share'),inclNA:store.get('inclNA',true),
   view:'table',showOrig:store.get('showOrig',true),showTrans:store.get('showTrans',true),colPref:store.get('cols',{}),
-  countSecondary:store.get('countSecondary',true),explain:new Map(),
+  countSecondary:store.get('countSecondary',true),explain:new Map(),explainCtx:new Map(),
   stackBy:store.get('stackBy','use'),stripOpen:store.get('strip',true),
   selected:new Set(),list:[],renderLimit:150,rendered:0,cols:[],
   openId:null,isNew:false,orig:null,draft:null,dirty:false,drawerRow:null,navIds:[],guardFn:null,confirmPurge:false,saving:false,
@@ -1369,28 +1379,127 @@ async function loadAuto(id){
 /* ---------- Explain this! ----------
    For signed-in collaborators: a model translates the context the sentence came from and adds what helps to read it
    (people, plot, cultural background). It runs on the relay (relay/worker.js), which holds the model's key and checks
-   with GitHub that the signed-in account can edit the corpus. Nothing is saved; the answer stays on this page. */
+   with GitHub that the signed-in account can edit the corpus. Nothing is saved; the answer stays on this page.
+   The context is the passage saved with a machine-made entry; for an entry without one (most entries made before the
+   translation workflow) the page looks for it, first on Chinese Wikisource from this browser (app/wikisource.js: free,
+   and the sentence is checked against the page), then through a model's web search on the relay (/find, paid; the page
+   checks that the sentence is in the passage it returns before using it). Neither lookup is fatal: without a passage
+   the model explains the sentence alone, and the panel says why. A passage found online is kept for the session only. */
 /* The relay answers Explain at <address>/explain; a configured explainRelay may give the address with or without it. */
 function explainURL(){ const b=String(CFG.explainRelay||CFG.authRelay||'').trim().replace(/\/+$/,''); return !b?'':/\/explain$/.test(b)?b:b+'/explain'; }
+function findURL(){ return explainURL().replace(/\/explain$/,'/find'); }
 function canExplain(){ return !!(AUTH.token&&AUTH.read&&AUTH.push&&explainURL()); }
 function explainHost(){ try{ return new URL(explainURL()).host; }catch(e){ return relayHost(); } }
 const EX_KINDS={people:'People',plot:'Plot',culture:'Culture',language:'Language'};
+const EX_BUSY={start:'Getting the context…',ws:'Looking for the passage on Wikisource…',web:'Searching the web for the passage… this can take a minute.',model:'Asking the model… this usually takes 10 to 30 seconds.'};
+/* Why a find on the relay failed, in words; other codes are shown as they are. */
+const EX_WEBFAIL={network:'the helper could not be reached',timeout:'no answer in time',rate_limited:'the search service is busy',
+  bad_request:'the helper may still run an older relay/worker.js',not_configured:'it is not set up on the helper',unreadable:'its answer could not be read',
+  model_error:'the search model gave an error'};
 function explainHTML(id){
   const x=S.explain.get(id);
   const intro='<h3>Explain this!</h3>';
-  if(!x) return intro+'<p class="dim">If the translation of this sentence alone does not settle a label, a model can translate its context and add background on the people, the plot and cultural nuances. Only for signed-in collaborators; nothing is saved.</p><button type="button" class="btn sm" data-d="explain">Explain this!</button>';
-  if(x.busy) return intro+'<p class="dim">Asking the model… this usually takes 10 to 30 seconds.</p>';
+  if(!x) return intro+'<p class="dim">If the translation of this sentence alone does not settle a label, a model can translate its context and add background on the people, the plot and cultural nuances. If no context was saved, the page looks for the passage on Wikisource and then asks a model to search the web. Chinese words in the explanation are glossed word by word. Only for signed-in collaborators; nothing is saved.</p><button type="button" class="btn sm" data-d="explain">Explain this!</button>';
+  if(x.busy) return intro+'<p class="dim">'+esc(EX_BUSY[x.busy]||EX_BUSY.model)+'</p>';
   if(x.error) return intro+'<p class="warn-s" role="alert">'+esc(x.error)+'</p><button type="button" class="btn sm" data-d="explain">Try again</button>';
-  const d=x.data, mark=t=>esc(t).replace(/⟦([\s\S]*?)⟧/g,'<mark class="ex-s">$1</mark>');
+  const d=x.data, c=x.ctx;
   let h=intro+'<div class="ex-b">';
-  h+='<div class="af-l">'+(x.context?'The context, translated':'The sentence, translated (no context was saved for this entry)')+'</div><p class="ex-ctx">'+mark(d.contextTranslation)+'</p>';
-  if(d.sentenceInContext) h+='<div class="af-l">This sentence in its context</div><p>'+esc(d.sentenceInContext)+'</p>';
-  if(d.notes&&d.notes.length) h+='<div class="af-l">Background</div><ul class="ex-n">'+d.notes.map(n=>'<li><b>'+esc(EX_KINDS[n.kind]||'Note')+':</b> '+esc(n.text)+'</li>').join('')+'</ul>';
-  if(d.unsettled) h+='<div class="af-l">Not settled by the context</div><p>'+esc(d.unsettled)+'</p>';
+  h+='<div class="af-l">'+(c?'The context, translated':'The sentence, translated')+'</div>'+exSourceHTML(c,x.lookup)+'<p class="ex-ctx">'+markedHTML(d.contextTranslation)+'</p>';
+  if(c&&c.source!=='saved') h+=exOrigHTML(c);
+  if(d.sentenceInContext) h+='<div class="af-l">This sentence in its context</div><p>'+glossedHTML(d.sentenceInContext)+'</p>';
+  if(d.notes&&d.notes.length) h+='<div class="af-l">Background</div><ul class="ex-n">'+d.notes.map(n=>'<li><b>'+esc(EX_KINDS[n&&n.kind]||'Note')+':</b> '+glossedHTML(n&&n.text)+'</li>').join('')+'</ul>';
+  if(d.unsettled) h+='<div class="af-l">Not settled by the context</div><p>'+glossedHTML(d.unsettled)+'</p>';
+  h+=exGlossNoteHTML(x);
   h+='<p class="dim ex-meta">By '+esc(x.model||'the model')+', '+esc(fmtTime(x.at))+'. Not checked and not saved; decide from the Chinese.</p><button type="button" class="btn sm" data-d="explain">Explain again</button></div>';
   return h;
 }
+/* What the relay's gloss check left in the answer (glossIssueTypes: relay/worker.js validateExplanation's issue types).
+   Marks it could not read stay Chinese without a gloss; marks whose gloss departs from the entry's gloss, the DE/HAI/YE
+   convention or word-by-word glossing are shown as they are, so the note says not to take them for the entry's glossing
+   (which may itself be a model's, still to be checked).
+   An older relay (no glossIssues) asks for no marks at all. */
+const GLOSS_DIFFERS=/^(entry_gloss_mismatch|convention|not_word_by_word)$/;
+function exGlossNoteHTML(x){
+  if(x.oldRelay) return '<p class="dim">The helper still runs an older relay/worker.js, so Chinese in this explanation is not glossed; please tell @'+esc(CFG.owner)+' to redeploy it (README, “Explain this!”).</p>';
+  if(!(x.glossIssues>0)) return '';
+  const t=Array.isArray(x.glossIssueTypes)?x.glossIssueTypes:null;
+  const differ=!t||t.some(k=>GLOSS_DIFFERS.test(k)), lack=!t||t.some(k=>!GLOSS_DIFFERS.test(k)), out=[];
+  if(lack) out.push('Some Chinese in this explanation may lack a gloss.');
+  if(differ) out.push('Some glosses here differ from the entry’s gloss, from DE/HAI/YE for 得/还/也, or from word-by-word glossing: they are not the entry’s glossing, which may itself still need checking.');
+  return '<p class="dim">'+out.join(' ')+'</p>';
+}
+/* A link to a page found online: only https addresses become links; anything else stays plain text. */
+function extLink(url,text){
+  let u=null; try{ u=new URL(String(url||'')); }catch(e){}
+  return u&&u.protocol==='https:'?'<a href="'+esc(u.href)+'" target="_blank" rel="noopener noreferrer">'+esc(text||u.host)+'</a>':esc(text||'a page');
+}
+/* Where the context came from (nothing for a saved one), or why there is none. */
+function exSourceHTML(c,lk){
+  const close=c&&c.match==='close'?'; its wording differs slightly from this sentence':'';
+  if(!c) return '<p class="dim ex-src">'+exLookupHTML(lk)+'</p>';
+  if(c.source==='wikisource') return '<p class="dim ex-src">Passage from Wikisource: '+extLink(c.url,c.title||'Wikisource')
+    +(c.edition==='unknown_work'?', possibly another edition':c.edition&&c.edition!=='preferred'?', another edition':'')+close+'.'
+    +(c.otherSection?' It is not on the page of the entry’s section, so it may come from another chapter where the same words occur.':'')+'</p>';
+  /* A web passage is the search model's copy: only the sentence in it was checked. Its page was compared with the
+     entry's section and work by title and address only (exWebSearch). */
+  if(c.source==='web') return '<p class="dim ex-src">Passage found by a web search: '+extLink(c.url,c.title||c.host)+(c.host?' ('+esc(c.host)+')':'')+close+'.'
+    +(c.otherSection?' Its title and address do not show the entry’s section, so it may come from another chapter where the same words occur.':'')
+    +(c.otherWork?' Its title and address do not name the work, so it may come from another work where the same words occur.':'')
+    +' The text around the sentence is the search model’s copy; check it on the linked page.'
+    +(c.note?' Search note: '+esc(c.note):'')+'</p>';
+  return '';
+}
+function exLookupHTML(lk){
+  lk=lk||{}; const w=lk.web||{}, none=/^(not_found|no_target|too_short)$/.test(lk.ws||'not_found');
+  const head='No context was saved for this entry';
+  if(!w.status||w.status==='not_found') return head+(none?', and none was found on Wikisource or by a web search.':'. The Wikisource lookup failed, and a web search found nothing.');
+  let h=head+(none?', and none was found on Wikisource.':', and the Wikisource lookup failed.');
+  if(w.status==='off') h+=' The web search was off.';
+  else if(w.status==='unusable') h+=' A web search found no usable passage.';
+  else if(w.status==='unverified') h+=' A web search returned a passage from '+extLink(w.url,w.title||w.host)+', but '+(w.checked===false?'it could not be checked against this sentence':w.short?'this sentence is too short to tell whether the passage is the right one (the page does not '+(w.short==='section'?'show the entry’s section':'name the work')+')':'this sentence is not in it')+', so it was not used.';
+  else h+=' The web search failed ('+esc(EX_WEBFAIL[w.code]||w.code||'error')+').';
+  return h;
+}
+/* The passage found online, with the sentence marked; a saved one is already shown under the model's record. A web
+   passage is the search model's copy of its page, in which only the sentence was checked. */
+function exOrigHTML(c){
+  const s=String(c.text||''), i=Math.min(s.length,Math.max(0,c.at|0)), j=Math.min(s.length,i+Math.max(0,c.len|0));
+  return '<details class="ex-orig"><summary>'+(c.source==='web'?'Passage as the search model copied it (only the marked sentence was checked)':'Original passage')+'</summary><p lang="zh" class="ex-zh">'+esc(s.slice(0,i))+(j>i?'<mark class="ex-s">'+esc(s.slice(i,j))+'</mark>':'')+esc(s.slice(j))+'</p></details>';
+}
+/* Gloss marks: the model writes every Chinese word of its explanation as ⟪Chinese|GLOSS|meaning⟫ or ⟪Chinese|GLOSS⟫
+   (relay/worker.js asks for them and counts the broken ones). Parsed as the relay parses them: a mark that is unclosed,
+   holds another ⟪, has one part or more than three, has no Chinese, letters or digits in its Chinese, more than 24
+   Chinese characters (UTF-16 units, as the relay counts), no gloss, or Chinese in its gloss or meaning stays the text
+   it is, so nothing is lost. */
+const HAN1=/\p{Script=Han}/u;
+function glossSegments(text){
+  const s=String(text==null?'':text), out=[]; let i=0;
+  const plain=t=>{ if(!t) return; const l=out[out.length-1]; if(l&&l.t!=null) l.t+=t; else out.push({t}); };
+  while(i<s.length){
+    const a=s.indexOf('⟪',i); if(a<0){ plain(s.slice(i)); break; }
+    plain(s.slice(i,a));
+    const b=s.indexOf('⟫',a+1), n=s.indexOf('⟪',a+1);
+    if(b<0||(n>=0&&n<b)){ const e=n>=0?n:s.length; plain(s.slice(a,e)); i=e; continue; }
+    const p=s.slice(a+1,b).split('|').map(x=>x.trim()), han=p[0]||'', gl=p[1]||'', mn=p[2]||'';
+    const ok=p.length>=2&&p.length<=3&&HAN1.test(han)&&!/[\p{Script=Latin}\d]/u.test(han)&&(han.match(/\p{Script=Han}+/gu)||[]).join('').length<=24
+      &&gl&&!HAN1.test(gl)&&!HAN1.test(mn);
+    if(ok) out.push({han,gl:gl.replace(/\s+/g,' '),mn}); else plain(s.slice(a,b+1));
+    i=b+1;
+  }
+  return out;
+}
+/* Interlinear: the Chinese above its gloss, grammatical labels in small caps with their meaning on hover (as in the
+   entry's gloss), the English meaning after the word. Everything is escaped. */
+function glossedHTML(text){
+  return glossSegments(text).map(g=>g.t!=null?esc(g.t)
+    :'<span class="ig"><span class="ig-zh" lang="zh">'+esc(g.han)+'</span><span class="ig-gl">'+glossParts(g.gl).map(p=>{ if(!p.lab) return esc(p.t); const mean=labelMeaning(p.t); return '<span class="sc"'+(mean?' title="'+esc(mean)+'"':'')+'>'+esc(p.t)+'</span>'; }).join('')+'</span></span>'
+      +(g.mn?' <span class="ig-m">‘'+esc(g.mn)+'’</span>':'')).join('');
+}
+/* The context translation: ⟦the sentence⟧ is marked. It is split at ⟦ ⟧ first and each piece glossed on its own, so a
+   gloss mark can never open inside the <mark> and close outside it. */
+function markedHTML(text){ return String(text==null?'':text).split(/⟦([\s\S]*?)⟧/).map((p,k)=>k%2?'<mark class="ex-s">'+glossedHTML(p)+'</mark>':glossedHTML(p)).join(''); }
 function renderExplain(id){ if(S.openId!==id) return; const box=$('#drEx'); if(box) box.innerHTML=explainHTML(id); }
+function exBusy(id,stage){ S.explain.set(id,{busy:stage}); renderExplain(id); }
 function explainError(code,detail){
   switch(code){
     case 'network': return 'The helper at '+explainHost()+' could not be reached. An ad or tracker blocker, a VPN or a network filter may be blocking it (it is also blocked in mainland China).';
@@ -1408,24 +1517,154 @@ function explainError(code,detail){
     default: return 'The model did not give an explanation'+(detail?' ('+detail+')':'')+'. Try again.';
   }
 }
+/* app/wikisource.js (the Wikisource lookup with its character table, about 90 KB) is loaded on the first lookup only,
+   like the xlsx library; the build fingerprint in its address keeps a browser from pairing this page with an older copy.
+   A failed load is forgotten, so the next click tries again. */
+let wsP=null;
+function loadWikisource(){
+  if(window.DedeiWikisource) return Promise.resolve(window.DedeiWikisource);
+  if(!wsP) wsP=new Promise((res,rej)=>{ const s=document.createElement('script'); s.src='wikisource.js'+(PAGE_BUILD?'?v='+encodeURIComponent(PAGE_BUILD):'');
+    s.onload=()=>window.DedeiWikisource?res(window.DedeiWikisource):rej(new Error('load')); s.onerror=()=>rej(new Error('load')); document.head.appendChild(s); })
+    .catch(e=>{ wsP=null; throw e; });
+  return wsP;
+}
+/* A signal that fires after ms where the browser has AbortSignal.timeout; without it a lookup is not cut short. */
+function deadline(ms){ try{ return typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(ms):undefined; }catch(e){ return undefined; } }
+/* f()'s value, or null when it throws, rejects, or the signal fires first (grace ms after it fires, for a step that
+   honours the signal and ends with what it has): a lookup must never hold up or break Explain. */
+function lookupStep(f,signal,grace){
+  return new Promise(res=>{ Promise.resolve().then(f).then(res,()=>res(null));
+    if(signal){ const cut=()=>{ if(grace>0) setTimeout(()=>res(null),grace); else res(null); };
+      if(signal.aborted) cut(); else signal.addEventListener('abort',cut,{once:true}); } });
+}
+async function freshToken(){ if(AUTH.exp&&AUTH.refresh&&Date.now()>AUTH.exp-120000) await refreshToken(); }
+/* wikisource.js as loaded now: a load cut off by the lookup's deadline may have finished since. */
+function wsNow(ws){ const w=ws||window.DedeiWikisource; return w&&typeof w.verifyPassage==='function'?w:null; }
+/* Wikisource's own answers, worth keeping; anything else (busy, an error, the lookup cut off, wikisource.js not loaded)
+   is asked again on Explain again. */
+const WS_FINAL=/^(found|not_found|no_target|too_short)$/;
+/* The Wikisource step: {ws (the module, or null), status, ctx}. findContext honours the signal and never rejects: when the
+   deadline fires it ends the search with what it has (a fuzzy match found before is still an answer), so it is given a
+   moment to do so; the cut-off only guards against a fetch that ignores the signal. A passage is used only when the
+   sentence could be placed in it (len > 0). */
+async function exWikisource(id,r){
+  exBusy(id,'ws');
+  const sig=deadline(25000);
+  const ws=await lookupStep(loadWikisource,sig);
+  if(!ws||typeof ws.findContext!=='function') return {ws:null,status:'unavailable',ctx:null};
+  const f=await lookupStep(()=>ws.findContext({text:r.text||'',target:targetOf(r)||0,kind:kindOf(r),work:r.work||'',section:r.section||''},(u,o)=>fetch(u,o),sig?{signal:sig}:{}),sig,1500);
+  if(f&&f.found&&typeof f.passage==='string'&&f.passage&&(f.len|0)>0)
+    return {ws,status:'found',ctx:{text:f.passage,at:f.at|0,len:f.len|0,source:'wikisource',host:'zh.wikisource.org',title:String(f.title||''),url:String(f.permalink||f.url||''),
+      match:f.match==='exact'?'exact':'close',edition:String(f.edition||''),otherSection:f.otherSection===true}};
+  return {ws,status:String((f&&f.found===false&&f.reason)||'error'),ctx:null};
+}
+/* The context of an entry without a saved one: Wikisource, then the relay's web search. keep: worth reusing for the rest
+   of the session (a passage, or a web search that found nothing, was off, gave a passage without this sentence, or gave
+   one the relay could not use); errors (an answer that could not be read among them) are not kept, so Explain again
+   tries once more. wsRetry: kept without a passage although Wikisource did not
+   answer (see WS_FINAL): Explain again asks Wikisource again but reuses the web outcome in prev, so the paid search is
+   not repeated. */
+async function exLookup(id,r,prev){
+  const w=await exWikisource(id,r), lookup={ws:w.status,web:null};
+  if(w.ctx) return {ctx:w.ctx,lookup,keep:true,wsRetry:false};
+  let web;
+  if(prev&&prev.lookup&&prev.lookup.web) web={web:prev.lookup.web};
+  else{ exBusy(id,'web'); web=await exWebSearch(r,w.ws); }
+  lookup.web=web.web; const ctx=web.ctx||null;
+  const keep=!!ctx||/^(not_found|off|unusable)$/.test(lookup.web.status)||(lookup.web.status==='unverified'&&lookup.web.checked);
+  return {ctx,lookup,keep,wsRetry:!ctx&&!WS_FINAL.test(lookup.ws)};
+}
+/* The relay's web search (/find). A relay without /find (an older relay/worker.js) reads the request as a sign-in request
+   and answers 400 bad_request: like every other failure, that just means no context. The passage is used only when this
+   page finds the sentence in it (wikisource.js compares them with simplified/traditional forms folded); without that
+   check (wikisource.js did not load) it is not used. */
+const EX_SHORT=8;
+/* Chinese characters of s, folded by wikisource.js where it offers that (simplified and traditional count as one). */
+function exHan(chk,s){ try{ if(chk&&chk.foldKey) return String(chk.foldKey(String(s||''))||''); }catch(e){} return (String(s||'').match(/\p{Script=Han}/gu)||[]).join(''); }
+function exHanCount(chk,s){ return [...exHan(chk,s)].length; }
+function exNamesWork(chk,work,title,url){
+  try{ if(chk&&chk.namesWork) return !!chk.namesWork(work||'',title,url); }catch(e){}
+  let zh=''; try{ zh=chk&&chk.workTitle?String(chk.workTitle(work||'')||''):''; }catch(e){}
+  const k=exHan(chk,zh); if(!k) return false;
+  let u=String(url||''); try{ u=decodeURIComponent(u); }catch(e){}
+  return exHan(chk,title).includes(k)||exHan(chk,u).includes(k);
+}
+/* Whether the page's title or address shows the entry's section (wikisource.js's sectionMatch): 'same', 'other',
+   'unknown', or '' when the section names no page or the module cannot tell. */
+function exSectionOf(chk,r,title,url){ try{ if(chk&&chk.sectionMatch) return String(chk.sectionMatch(r.work||'',r.section||'',title,url,'')||''); }catch(e){} return ''; }
+async function exWebSearch(r,ws){
+  const fail=code=>({web:{status:'error',code:String(code).slice(0,40)}});
+  let workZh=''; try{ const m=wsNow(ws); workZh=m&&m.workTitle?String(m.workTitle(r.work||'')||''):''; }catch(e){}
+  const entry={work:r.work||'',workZh,section:r.section||'',period:r.period||'',date:r.date||'',kind:kindOf(r),text:r.text||'',target:targetOf(r)||0};
+  let res; try{ await freshToken(); res=await fetch(findURL(),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+AUTH.token},body:JSON.stringify({entry}),signal:deadline(120000)}); }
+  catch(e){ return fail(e&&e.name==='TimeoutError'?'timeout':'network'); }
+  let d=null; try{ d=await res.json(); }catch(e){}
+  if(!res.ok||!d||typeof d!=='object') return fail((d&&typeof d.error==='string'&&d.error)||(res.status===429?'rate_limited':'http_'+res.status));
+  if(d.status==='found'&&typeof d.passage==='string'&&d.passage.trim()){
+    const url=String(d.sourceUrl||''), title=String(d.sourceTitle||''); let host=String(d.host||'');
+    if(!host) try{ host=new URL(url).hostname; }catch(e){}
+    /* The module as it is now: a load cut off by the Wikisource step's deadline may have finished during the search,
+       or finishes within a few seconds more. */
+    let chk=wsNow(ws); if(!chk) chk=wsNow(await lookupStep(loadWikisource,deadline(10000)));
+    let v=null, checked=false;
+    try{ if(chk){ v=chk.verifyPassage(r.text||'',d.passage); checked=true; } }catch(e){}
+    /* Where the page stands, as far as its title and address show: the entry's work, and the entry's section when that
+       names a chapter or a named section ('same' | 'other' | 'unknown'). A short sentence (e.g. 怎見得？, 使不得！ or
+       見得思義) occurs in many texts and chapters, so finding it in a passage says little about the passage: it is used
+       only when the page names the work and shows the entry's section (when the section names one). A longer one is
+       used, with a note when the page shows another section or none, or does not name the work (a work wikisource.js
+       does not know is not said to be missing). */
+    const named=exNamesWork(chk,r.work,title,url), sec=exSectionOf(chk,r,title,url);
+    let known=false; try{ known=!!(chk&&chk.workTitle&&chk.workTitle(r.work||'')); }catch(e){}
+    if(v&&(v.status==='verified'||v.status==='close')&&exHanCount(chk,r.text)<EX_SHORT&&(!named||(sec&&sec!=='same')))
+      return {web:{status:'unverified',checked:true,short:named?'section':'work',url,title,host}};
+    if(v&&(v.status==='verified'||v.status==='close')&&v.at>=0&&v.len>0){
+      let t=null; try{ t=chk.trimAround(d.passage,v.at,v.len,{before:900,after:900}); }catch(e){}
+      if(!t||typeof t.text!=='string') t={text:d.passage,at:v.at,len:v.len};
+      return {web:{status:'found'},ctx:{text:t.text,at:t.at|0,len:t.len|0,source:'web',host,title,url,match:v.status==='verified'?'exact':'close',
+        ...(sec&&sec!=='same'?{otherSection:true}:{}),...(known&&!named?{otherWork:true}:{}),
+        note:String(d.note||''),citations:Array.isArray(d.citations)?d.citations.slice(0,5):[]}};
+    }
+    return {web:{status:'unverified',checked,url,title,host}};
+  }
+  /* An answer the relay could not read is a failure (tried again), not a search that found nothing. */
+  if(d.status==='unusable'&&Array.isArray(d.reasons)&&d.reasons.includes('unreadable')) return fail('unreadable');
+  if(/^(not_found|unusable|off)$/.test(d.status)) return {web:{status:d.status}};
+  return fail('unreadable');
+}
 async function explainEntry(id){
   const r=S.rows.get(id); if(!r||!canExplain()) return;
   const cur=S.explain.get(id); if(cur&&cur.busy) return;
-  S.explain.set(id,{busy:true}); renderExplain(id);
+  exBusy(id,'start');
   try{
-    let ctx=null;
+    let ctx=null, lookup=null;
     /* A record that could not be loaded (not one that does not exist) stops here: asking without the context would
        give a weaker answer labelled as if no context had been saved. It is not kept, so trying again fetches it again. */
     if(r.auto){ const a=await autoRecord(id);
       if(a&&a.error){ S.autoCache.delete(id); throw authErr('auto_unavailable'); }
-      if(a&&a.context&&a.context.text) ctx={text:String(a.context.text).slice(0,6000),at:a.context.at|0,len:a.context.len|0}; }
-    if(AUTH.exp&&AUTH.refresh&&Date.now()>AUTH.exp-120000) await refreshToken();
-    const body={entry:{work:r.work||'',section:r.section||'',period:r.period||'',date:r.date||'',dataset:dsOf(r),kind:kindOf(r),text:r.text||'',target:targetOf(r)||0,count:tCount(r.text,kindOf(r)),translation:r.translation||''},context:ctx};
+      if(a&&a.context&&a.context.text) ctx={text:String(a.context.text).slice(0,6000),at:a.context.at|0,len:a.context.len|0,source:'saved'}; }
+    /* Explain again reuses what this session found for the same lookup (sentence, work, section, word): no new lookup and
+       no second paid search; only a Wikisource step that did not answer is tried again. An entry whose work or section
+       was corrected is looked up afresh. */
+    if(!ctx){
+      const key=JSON.stringify([r.text||'',r.work||'',r.section||'',kindOf(r),targetOf(r)||0]);
+      const c=S.explainCtx.get(id), hit=c&&c.key===key?c:null;
+      if(hit&&!hit.wsRetry){ ctx=hit.ctx; lookup=hit.lookup; }
+      else{ const f=await exLookup(id,r,hit); ctx=f.ctx; lookup=f.lookup;
+        if(f.keep) S.explainCtx.set(id,{key,ctx,lookup,wsRetry:f.wsRetry}); else S.explainCtx.delete(id); }
+    }
+    exBusy(id,'model');
+    await freshToken();
+    const body={entry:{work:r.work||'',section:r.section||'',period:r.period||'',date:r.date||'',dataset:dsOf(r),kind:kindOf(r),text:r.text||'',target:targetOf(r)||0,count:tCount(r.text,kindOf(r)),translation:r.translation||'',gloss:r.gloss||''},
+      context:ctx?{text:ctx.text,at:ctx.at,len:ctx.len,source:ctx.source,host:ctx.host||'',match:ctx.match||'exact',...(ctx.otherSection?{otherSection:true}:{}),...(ctx.otherWork?{otherWork:true}:{})}:null};
     let res; try{ res=await fetch(explainURL(),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+AUTH.token},body:JSON.stringify(body)}); }
     catch(e){ throw authErr('network'); }
     let d=null; try{ d=await res.json(); }catch(e){}
     if(!res.ok||!d||!d.explanation||typeof d.explanation.contextTranslation!=='string') throw authErr((d&&d.error)||(res.status===429?'rate_limited':'model_error'),(d&&d.error_description)||'');
-    S.explain.set(id,{data:d.explanation,model:d.model||'',at:Date.now(),context:!!ctx});
+    const gi=Array.isArray(d.glossIssues)?d.glossIssues.length:Math.max(0,+d.glossIssues||0);
+    const gt=Array.isArray(d.glossIssueTypes)?d.glossIssueTypes.filter(t=>typeof t==='string').slice(0,20):null;
+    /* The current relay always answers glossIssues; an older one neither asks for gloss marks nor checks them. */
+    S.explain.set(id,{data:d.explanation,model:d.model||'',at:Date.now(),ctx,lookup,glossIssues:gi,glossIssueTypes:gt,oldRelay:!('glossIssues' in d)});
   }catch(e){ S.explain.set(id,{error:explainError(e.code,e.message&&e.message!==e.code?e.message:'')}); }
   renderExplain(id);
 }
