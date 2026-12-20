@@ -6,8 +6,8 @@
 <title>DE/DEI Corpus · Mingyang Bian</title>
 <meta name="description" content="The DE/DEI Corpus: an annotated diachronic corpus of Chinese 得 (DE/DEI), from Classical to Modern Chinese.">
 <meta name="author" content="Mingyang Bian">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Jqw20BmVvWr8fGKopyoxSGj5uqOAEcI2v+fGYuG19s0=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://zh.wikisource.org https://cloudflareinsights.com https://dedei-auth.bianmingyang1999.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="dedei-build" content="32eaf1251e6f">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-4VGmci75c9Ey4P8nec1zMJ2QxsmLplxVR1VlTWfq9Hs=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://zh.wikisource.org https://cloudflareinsights.com https://dedei-auth.bianmingyang1999.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="dedei-build" content="9b31bd9d9aaf">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='1.5' fill='%23C8472F'/%3E%3C/svg%3E">
 <script src="config.js"></script>
 <style>
@@ -1383,8 +1383,10 @@ async function loadAuto(id){
    The context is the passage saved with a machine-made entry; for an entry without one (most entries made before the
    translation workflow) the page looks for it, first on Chinese Wikisource from this browser (app/wikisource.js: free,
    and the sentence is checked against the page), then through a model's web search on the relay (/find, paid; the page
-   checks that the sentence is in the passage it returns before using it). Neither lookup is fatal: without a passage
-   the model explains the sentence alone, and the panel says why. A passage found online is kept for the session only. */
+   checks that the sentence is in the passage it returns before using it). Of a passage found online the model is given
+   the sentence's paragraph, cut to about 200 characters before it and 120 after (exWindow), as much as a saved context
+   holds. Neither lookup is fatal: without a passage the model explains the sentence alone, and the panel says why. A
+   passage found online is kept for the session only. */
 /* The relay answers Explain at <address>/explain; a configured explainRelay may give the address with or without it. */
 function explainURL(){ const b=String(CFG.explainRelay||CFG.authRelay||'').trim().replace(/\/+$/,''); return !b?'':/\/explain$/.test(b)?b:b+'/explain'; }
 function findURL(){ return explainURL().replace(/\/explain$/,'/find'); }
@@ -1460,11 +1462,12 @@ function exLookupHTML(lk){
   else h+=' The web search failed ('+esc(EX_WEBFAIL[w.code]||w.code||'error')+').';
   return h;
 }
-/* The passage found online, with the sentence marked; a saved one is already shown under the model's record. A web
-   passage is the search model's copy of its page, in which only the sentence was checked. */
+/* The passage found online exactly as the model was given it (exWindow's cut), with the sentence marked; a saved one is
+   already shown under the model's record. A web passage is the search model's copy of its page, in which only the
+   sentence was checked. */
 function exOrigHTML(c){
   const s=String(c.text||''), i=Math.min(s.length,Math.max(0,c.at|0)), j=Math.min(s.length,i+Math.max(0,c.len|0));
-  return '<details class="ex-orig"><summary>'+(c.source==='web'?'Passage as the search model copied it (only the marked sentence was checked)':'Original passage')+'</summary><p lang="zh" class="ex-zh">'+esc(s.slice(0,i))+(j>i?'<mark class="ex-s">'+esc(s.slice(i,j))+'</mark>':'')+esc(s.slice(j))+'</p></details>';
+  return '<details class="ex-orig"><summary>'+(c.source==='web'?'The passage sent to the model, as the search model copied it (only the marked sentence was checked)':'The passage sent to the model')+'</summary><p lang="zh" class="ex-zh">'+esc(s.slice(0,i))+(j>i?'<mark class="ex-s">'+esc(s.slice(i,j))+'</mark>':'')+esc(s.slice(j))+'</p></details>';
 }
 /* Gloss marks: the model writes every Chinese word of its explanation as ⟪Chinese|GLOSS|meaning⟫ or ⟪Chinese|GLOSS⟫
    (relay/worker.js asks for them and counts the broken ones). Parsed as the relay parses them: a mark that is unclosed,
@@ -1543,6 +1546,24 @@ function wsNow(ws){ const w=ws||window.DedeiWikisource; return w&&typeof w.verif
 /* Wikisource's own answers, worth keeping; anything else (busy, an error, the lookup cut off, wikisource.js not loaded)
    is asked again on Explain again. */
 const WS_FINAL=/^(found|not_found|no_target|too_short)$/;
+/* What the model is given of a passage found online: the sentence's paragraph, about 200 characters before the sentence
+   and 120 after it, cut at sentence ends (wikisource.js's contextWindow), with the neighbouring paragraph's sentence when
+   the sentence begins or ends its paragraph; like the context saved with a machine-made entry. A whole Wikisource
+   passage (up to 1500 characters, e.g. all of 學而) asked the model to translate far more than the sentence needs, and
+   made its answer long enough to be cut off. A wikisource.js without contextWindow (an older copy in the browser's
+   cache) gets a plain cut of the sentence's line, never the whole passage. null when the sentence cannot be placed.
+   opts goes to contextWindow (see EX_SAYINGS). */
+function exWindow(ws,text,at,len,opts){
+  const s=String(text||''), sent=s.slice(at,at+len);
+  if(!(len>0)||at<0||at+len>s.length) return null;
+  try{ if(ws&&typeof ws.contextWindow==='function'){ const w=ws.contextWindow(s,at,len,opts);
+    if(w&&typeof w.text==='string'&&(w.len|0)>0&&w.text.slice(w.at|0,(w.at|0)+(w.len|0))===sent) return {text:w.text,at:w.at|0,len:w.len|0}; } }catch(e){}
+  const from=at>0?s.lastIndexOf('\n',at-1)+1:0, to=(k=>k<0?s.length:k)(s.indexOf('\n',at+len));
+  let a=Math.max(from,at-200), b=Math.min(to,at+len+120);
+  if(a>from&&/[\uDC00-\uDFFF]/.test(s[a])) a--; if(b<to&&/[\uDC00-\uDFFF]/.test(s[b])) b++; // whole characters
+  const pre=(a>from?'…':'')+s.slice(a,at).trimStart(), post=s.slice(at+len,b).trimEnd()+(b<to?'…':'');
+  return {text:pre+sent+post,at:pre.length,len};
+}
 /* The Wikisource step: {ws (the module, or null), status, ctx}. findContext honours the signal and never rejects: when the
    deadline fires it ends the search with what it has (a fuzzy match found before is still an answer), so it is given a
    moment to do so; the cut-off only guards against a fetch that ignores the signal. A passage is used only when the
@@ -1553,9 +1574,11 @@ async function exWikisource(id,r){
   const ws=await lookupStep(loadWikisource,sig);
   if(!ws||typeof ws.findContext!=='function') return {ws:null,status:'unavailable',ctx:null};
   const f=await lookupStep(()=>ws.findContext({text:r.text||'',target:targetOf(r)||0,kind:kindOf(r),work:r.work||'',section:r.section||''},(u,o)=>fetch(u,o),sig?{signal:sig}:{}),sig,1500);
-  if(f&&f.found&&typeof f.passage==='string'&&f.passage&&(f.len|0)>0)
-    return {ws,status:'found',ctx:{text:f.passage,at:f.at|0,len:f.len|0,source:'wikisource',host:'zh.wikisource.org',title:String(f.title||''),url:String(f.permalink||f.url||''),
+  if(f&&f.found&&typeof f.passage==='string'&&f.passage&&(f.len|0)>0){
+    const w=exWindow(ws,f.passage,f.at|0,f.len|0);
+    if(w) return {ws,status:'found',ctx:{text:w.text,at:w.at,len:w.len,source:'wikisource',host:'zh.wikisource.org',title:String(f.title||''),url:String(f.permalink||f.url||''),
       match:f.match==='exact'?'exact':'close',edition:String(f.edition||''),otherSection:f.otherSection===true}};
+  }
   return {ws,status:String((f&&f.found===false&&f.reason)||'error'),ctx:null};
 }
 /* The context of an entry without a saved one: Wikisource, then the relay's web search. keep: worth reusing for the rest
@@ -1579,6 +1602,10 @@ async function exLookup(id,r,prev){
    page finds the sentence in it (wikisource.js compares them with simplified/traditional forms folded); without that
    check (wikisource.js did not load) it is not used. */
 const EX_SHORT=8;
+/* Works read saying by saying: a sentence of 論語 1.10 is explained from 1.10 alone. Wikisource's 論語 pages mark each
+   saying with a number line (一之十), where contextWindow stops; the web search's copy of a page may have none, so for
+   these works its passage gets no neighbouring paragraph (there, the paragraph is the saying). */
+const EX_SAYINGS=new Set(['Lunyu']);
 /* Chinese characters of s, folded by wikisource.js where it offers that (simplified and traditional count as one). */
 function exHan(chk,s){ try{ if(chk&&chk.foldKey) return String(chk.foldKey(String(s||''))||''); }catch(e){} return (String(s||'').match(/\p{Script=Han}/gu)||[]).join(''); }
 function exHanCount(chk,s){ return [...exHan(chk,s)].length; }
@@ -1619,9 +1646,8 @@ async function exWebSearch(r,ws){
     if(v&&(v.status==='verified'||v.status==='close')&&exHanCount(chk,r.text)<EX_SHORT&&(!named||(sec&&sec!=='same')))
       return {web:{status:'unverified',checked:true,short:named?'section':'work',url,title,host}};
     if(v&&(v.status==='verified'||v.status==='close')&&v.at>=0&&v.len>0){
-      let t=null; try{ t=chk.trimAround(d.passage,v.at,v.len,{before:900,after:900}); }catch(e){}
-      if(!t||typeof t.text!=='string') t={text:d.passage,at:v.at,len:v.len};
-      return {web:{status:'found'},ctx:{text:t.text,at:t.at|0,len:t.len|0,source:'web',host,title,url,match:v.status==='verified'?'exact':'close',
+      const t=exWindow(chk,d.passage,v.at,v.len,EX_SAYINGS.has(r.work)?{neighbours:false}:undefined);
+      if(t) return {web:{status:'found'},ctx:{text:t.text,at:t.at,len:t.len,source:'web',host,title,url,match:v.status==='verified'?'exact':'close',
         ...(sec&&sec!=='same'?{otherSection:true}:{}),...(known&&!named?{otherWork:true}:{}),
         note:String(d.note||''),citations:Array.isArray(d.citations)?d.citations.slice(0,5):[]}};
     }
